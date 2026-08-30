@@ -1,0 +1,89 @@
+{
+    "include": [
+        "./src/**/*.ts",
+        "./test/**/*.ts"
+    ],
+    "exclude": [
+        "./dist/**/*",
+        "./externals/**/*",
+        "./src/**/*.js",
+        "./src/**/*.jsx"
+    ],
+    "compilerOptions": {
+        "rootDir": "../",
+        "outDir": "./dist/",
+        "paths": {
+            "assets/*": [
+                "./assets/*"
+            ],
+            "assets/fonts/*": [
+                "./assets/fonts/*"
+            ],
+            "@fest-lib/*": [
+                "../../subsystem/fest/*"
+            ],
+            "@fest-lib/cdnImport": [
+                "../../cdnImport.mjs"
+            ],
+            "@fest-lib/style-lib": [
+                "./src/index.ts"
+            ],
+            "@fest-lib/dom": [
+                "../dom.ts/src/index.ts"
+            ],
+            "@fest-lib/lure": [
+                "../lur.e/src/index.ts"
+            ],
+            "@fest-lib/core": [
+                "../core.ts/src/index.ts"
+            ],
+            "@fest-lib/object": [
+                "../object.ts/src/index.ts"
+            ],
+            "@fest-lib/veela": [
+                "../veela.css/src/index.ts",
+                "../../subsystem/fest/veela/index.ts"
+            ],
+            "@fest-lib/veela-runtime": [
+                "../veela.css/src/index.ts",
+                "../../subsystem/fest/veela/index.ts"
+            ],
+            "veela-lib": [
+                "../veela.css/src/scss/lib/index.scss"
+            ],
+            "veela-lib/*": [
+                "../veela.css/src/scss/lib/*"
+            ]
+        },
+        "target": "ESNext",
+        "module": "ESNext",
+        "lib": [
+            "ESNext",
+            "DOM",
+            "WebWorker"
+        ],
+        "esModuleInterop": true,
+        "strict": true,
+        "forceConsistentCasingInFileNames": true,
+        "allowJs": true,
+        "allowArbitraryExtensions": true,
+        "allowSyntheticDefaultImports": true,
+        "allowUmdGlobalAccess": true,
+        "allowUnreachableCode": true,
+        "allowUnusedLabels": true,
+        "noImplicitAny": false,
+        "noImplicitThis": false,
+        "declaration": true,
+        "declarationMap": true,
+        "inlineSources": true,
+        "inlineSourceMap": true,
+        "typeRoots": [
+            "plugins/global.d.ts"
+        ],
+        "experimentalDecorators": true,
+        "noEmit": true,
+        "noEmitOnError": true,
+        "noEmitHelpers": true
+    },
+    "compileOnSave": false
+}
