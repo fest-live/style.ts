@@ -4,105 +4,24 @@
  * FIND:style-lib
  * TAG:style-lib
  */
-import { S, type StyleBinding, isReactiveStyleValue, isNativeCSSStyleValue } from "./Styles";
+import { camelToKebab } from "@fest-lib/core";
+import { S } from "./Styles";
 import { bindWith } from "../../lur.e/src/lure/core/Binding";
+import type {
+    AnimationKeyframes,
+    AnimationOptions,
+    Cleanup,
+    PropertyAnimation,
+    StyleBinding,
+} from "./types";
+import {
+    isNativeCSSStyleValue,
+    isReactiveStyleValue,
+    normalizeIterationCount,
+    parseTime,
+} from "./utils";
 
-
-export type Cleanup = () => void;
-
-/**
- * Timing function for animation steps.
- * Can be a CSS easing string or a custom easing function.
- */
-export type TimingFunction = string | ((progress: number) => number);
-
-/**
- * Animation configuration for a single property.
- */
-export interface PropertyAnimation {
-    /** Property name (camelCase or kebab-case) */
-    property: string;
-    /** Array of keyframe values */
-    values: any[];
-    /** Optional offset percentages (0.0 to 1.0). If omitted, evenly distributed. */
-    offsets?: number[];
-    /** Timing function per segment or global */
-    easing?: TimingFunction | TimingFunction[];
-    /** */
-    timeline?: AnimationTimeline;
-    /** */
-    composite?: "replace" | "add" | "accumulate";
-}
-
-/**
- * Main animation options.
- */
-interface AnimationOptions {
-    keyframes?: AnimationKeyframes;
-    /** */
-    properties: Record<string, any>[] | string,
-    /** */
-    offsets?: number[],
-    /** Duration in milliseconds or CSS time string */
-    duration?: number | string;
-    /** Delay before animation starts */
-    delay?: number | string;
-    /** Iteration count (-1 for infinite) */
-    iterationCount?: number;
-    /** Fill mode: 'none' | 'forwards' | 'backwards' | 'both' */
-    fillMode?: FillMode;
-    /** Direction: 'normal' | 'reverse' | 'alternate' | 'alternate-reverse' */
-    direction?: PlaybackDirection;
-    /** Global easing (overridden by property-specific easing) */
-    easing?: TimingFunction;
-    /** */
-    composite?: "replace" | "add" | "accumulate";
-    /**  */
-    timeline?: AnimationTimeline;
-}
-
-/**
- * Keyframe configuration from A template literal.
- */
-interface AnimationKeyframes {
-    properties: Map<string, PropertyAnimation>;
-    offsets?: number[];
-    timing?: TimingFunction[];
-}
-
-type FillMode = "none" | "forwards" | "backwards" | "both";
-type PlaybackDirection = "normal" | "reverse" | "alternate" | "alternate-reverse";
-
-//
 let animationTemplateId = 0;
-
-/**
- * Parse CSS time value to milliseconds.
- */
-export const parseTime = (v: number | string | undefined, fallback = 0): number => {
-    if (typeof v === "number") return v;
-    if (!v) return fallback;
-    const t = String(v).trim();
-    if (t.endsWith("ms")) return parseFloat(t);
-    if (t.endsWith("s")) return parseFloat(t) * 1000;
-    return parseFloat(t) || fallback;
-};
-
-/**
- * Normalize iteration count.
- */
-const normalizeIterationCount = (count?: number): number | "Infinity" => {
-    if (count === undefined) return 1;
-    if (count === -1 || count === Infinity) return Infinity;
-    return Math.max(1, Math.floor(count));
-};
-
-/**
- * Convert camelCase to kebab-case.
- */
-const camelToKebab = (str: string): string => {
-    return str.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`);
-};
 
 
 //
@@ -514,10 +433,3 @@ export const staggerAnimation = (
     });
 };
 
-// Re-export types for convenience
-export type {
-    AnimationOptions,
-    AnimationKeyframes,
-    FillMode,
-    PlaybackDirection,
-};

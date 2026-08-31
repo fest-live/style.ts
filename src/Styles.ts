@@ -7,438 +7,36 @@
  */
 import { bindWith } from "../../lur.e/src/lure/core/Binding";
 import { handleStyleChange } from "../../dom.ts/src/mixin/Handler";
-import { isAnimatableValue, type AnimatableApplyPlan } from "./Animatable";
-
-type Cleanup = () => void;
-
-type TypedStyleSlot = {
-    marker: string;
-    value: any;
-    multipliedByUnit?: string;
-};
-
-type ReactiveStyleSlot = {
-    marker: string;
-    value: any;
-    multipliedByUnit?: string;
-};
-
-type AttachedUnit = {
-    authored: string;
-    normalized: string;
-    length: number;
-};
-
-type TypedOMLeaf = {
-    slot: ReactiveStyleSlot;
-    value: any;
-};
-
-type MutableTypedLeaf = TypedOMLeaf & {
-    /** Declaration this leaf participates in (for styleMap re-set after .value mutation). */
-    property: string;
-    /** Persistent Typed OM root previously passed to styleMap.set(property, root). */
-    root: any;
-};
-
-type NumericTreeResult = {
-    root: any;
-    leaves: TypedOMLeaf[];
-};
-
-type InlineStyleTemplateParts = {
-    strings: string[];
-    values: any[];
-};
-
-export type StyleBinding = [
-    apply: (element: HTMLElement) => Cleanup,
-    properties: string[],
-    variables: Map<string, any>,
-];
-
-/**
- * Detect S`...` / css`...` StyleBinding tuple.
- * WHY: arrays must not be treated as `{ 0, 1, 2 }` style objects in reflectStyles /
- * reflectAttributes — that was breaking `style=${S\`...\`}`.
- */
-export const isStyleBinding = (
-    styles: any,
-): styles is StyleBinding => {
-    return Array.isArray(styles) && typeof styles[0] === "function";
-};
-
-export type InlineStyleAttributePlan =
-    | {
-        kind: "static";
-        cssText: string;
-    }
-    | {
-        kind: "direct";
-        value: any;
-    }
-    | {
-        kind: "template";
-        binding: StyleBinding;
-    };
+import { isAnimatableValue } from "./Animatable";
+import { registeredProperties } from "./maps";
+import type {
+    AnimatableApplyPlan,
+    Cleanup,
+    InlineStyleAttributePlan,
+    InlineStyleTemplateParts,
+    MutableTypedLeaf,
+    NumericToken,
+    NumericTreeResult,
+    ReactiveStyleSlot,
+    StyleBinding,
+    TypedOMLeaf,
+    TypedStyleSlot,
+} from "./types";
+import {
+    applyNormalizedInlineStyle,
+    containsMarker,
+    createTypedUnitValue,
+    escapeRegExp,
+    getWindowConstructor,
+    isNativeCSSStyleValue,
+    isReactiveStyleValue,
+    isStaticStyleInterpolation,
+    isStyleBinding,
+    pruneEmptyStyleAttribute,
+    readAttachedCSSUnit,
+} from "./utils";
 
 let styleTemplateId = 0;
-
-const CSS_DIMENSION_UNITS = new Set([
-    "%",
-
-    "px",
-    "cm",
-    "mm",
-    "q",
-    "in",
-    "pc",
-    "pt",
-
-    "em",
-    "ex",
-    "ch",
-    "cap",
-    "ic",
-    "lh",
-
-    "rem",
-    "rex",
-    "rch",
-    "rcap",
-    "ric",
-    "rlh",
-
-    "vw",
-    "vh",
-    "vi",
-    "vb",
-    "vmin",
-    "vmax",
-
-    "svw",
-    "svh",
-    "svi",
-    "svb",
-    "svmin",
-    "svmax",
-
-    "lvw",
-    "lvh",
-    "lvi",
-    "lvb",
-    "lvmin",
-    "lvmax",
-
-    "dvw",
-    "dvh",
-    "dvi",
-    "dvb",
-    "dvmin",
-    "dvmax",
-
-    "cqw",
-    "cqh",
-    "cqi",
-    "cqb",
-    "cqmin",
-    "cqmax",
-
-    "deg",
-    "grad",
-    "rad",
-    "turn",
-
-    "s",
-    "ms",
-
-    "hz",
-    "khz",
-
-    "dpi",
-    "dpcm",
-    "dppx",
-    "x",
-
-    "fr",
-]);
-
-/**
- * True when there is no declaration with a non-empty value.
- */
-export const isEffectivelyEmptyStyleText = (
-    cssText: string | null | undefined,
-): boolean => {
-    const source =
-        typeof cssText === "string"
-            ? cssText.trim()
-            : "";
-
-    if (!source) return true;
-
-    for (const chunk of source.split(";")) {
-        const declaration = chunk.trim();
-
-        if (!declaration) continue;
-
-        const colonIndex = declaration.indexOf(":");
-
-        if (colonIndex < 0) {
-            return false;
-        }
-
-        if (
-            declaration
-                .slice(colonIndex + 1)
-                .trim()
-                .length > 0
-        ) {
-            return false;
-        }
-    }
-
-    return true;
-};
-
-/**
- * Removes a useless style attribute left by empty interpolation.
- */
-export const pruneEmptyStyleAttribute = (
-    element: HTMLElement | null | undefined,
-): void => {
-    if (element == null) return;
-
-    const raw = element.getAttribute("style");
-
-    if (raw == null) return;
-
-    if (isEffectivelyEmptyStyleText(raw)) {
-        element.style.cssText = "";
-        element.removeAttribute("style");
-    }
-};
-
-/**
- * Sets inline CSS or removes the style attribute when it is empty.
- */
-export const applyNormalizedInlineStyle = (
-    element: HTMLElement,
-    cssText: string,
-): void => {
-    if (isEffectivelyEmptyStyleText(cssText)) {
-        element.style.cssText = "";
-        element.removeAttribute("style");
-        return;
-    }
-
-    element.style.cssText = cssText;
-};
-
-/**
- * Detects CSSUnitValue, CSSMathValue and other CSSStyleValue
- * descendants, including values created in another Window.
- */
-export const isNativeCSSStyleValue = (
-    value: any,
-): boolean => {
-    if (
-        value == null ||
-        typeof value !== "object"
-    ) {
-        return false;
-    }
-
-    try {
-        const CSSStyleValueCtor =
-            (globalThis as any).CSSStyleValue;
-
-        if (
-            typeof CSSStyleValueCtor === "function" &&
-            value instanceof CSSStyleValueCtor
-        ) {
-            return true;
-        }
-
-        for (
-            let prototype = value;
-            prototype;
-            prototype = Object.getPrototypeOf(prototype)
-        ) {
-            if (
-                prototype?.constructor?.name ===
-                "CSSStyleValue"
-            ) {
-                return true;
-            }
-        }
-    } catch {
-        // Proxies may reject instanceof or getPrototypeOf.
-    }
-
-    return false;
-};
-
-/**
- * Detects the existing reactive `{ value: ... }` contract.
- *
- * Native CSSStyleValue must be checked first because CSSUnitValue
- * also contains a `value` property.
- */
-export const isReactiveStyleValue = (
-    value: any,
-): boolean => {
-    if (
-        value == null ||
-        typeof value !== "object" ||
-        isNativeCSSStyleValue(value)
-    ) {
-        return false;
-    }
-
-    try {
-        return "value" in value;
-    } catch {
-        return false;
-    }
-};
-
-const isStaticStyleInterpolation = (
-    value: any,
-): boolean => {
-    return (
-        value == null ||
-        (
-            typeof value !== "object" &&
-            typeof value !== "function"
-        )
-    );
-};
-
-const escapeRegExp = (
-    value: string,
-): string => {
-    return value.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&",
-    );
-};
-
-const containsMarker = (
-    cssValue: string,
-    marker: string,
-): boolean => {
-    return new RegExp(
-        `var\\(\\s*${escapeRegExp(marker)}\\s*\\)`,
-    ).test(cssValue);
-};
-
-const readAttachedCSSUnit = (
-    text: string,
-): AttachedUnit | null => {
-    const match = /^(%|[a-zA-Z]+)/.exec(text);
-
-    if (!match) return null;
-
-    const authored = match[0];
-    const normalized = authored.toLowerCase();
-
-    if (!CSS_DIMENSION_UNITS.has(normalized)) {
-        return null;
-    }
-
-    return {
-        authored,
-        normalized,
-        length: authored.length,
-    };
-};
-
-const getCSSUnitFactoryName = (
-    unit: string,
-): string => {
-    switch (unit.toLowerCase()) {
-        case "%":
-            return "percent";
-
-        case "q":
-            return "Q";
-
-        case "hz":
-            return "Hz";
-
-        case "khz":
-            return "kHz";
-
-        case "fr":
-            return "flex";
-
-        default:
-            return unit.toLowerCase();
-    }
-};
-
-const getCSSUnitConstructorName = (
-    unit: string,
-): string => {
-    switch (unit.toLowerCase()) {
-        case "%":
-            return "percent";
-
-        default:
-            return unit.toLowerCase();
-    }
-};
-
-const getWindowConstructor = (
-    win: any,
-    name: string,
-): any => {
-    return (
-        win?.[name] ??
-        (globalThis as any)?.[name]
-    );
-};
-
-/**
- * Creates CSS.px(value), CSS.deg(value), CSS.number(value), etc.
- */
-const createTypedUnitValue = (
-    win: any,
-    unit: string,
-    value: number,
-): any => {
-    const CSSNamespace = win?.CSS;
-    const factoryName =
-        getCSSUnitFactoryName(unit);
-    const factory =
-        CSSNamespace?.[factoryName];
-
-    if (typeof factory === "function") {
-        return factory.call(
-            CSSNamespace,
-            value,
-        );
-    }
-
-    const CSSUnitValueCtor =
-        getWindowConstructor(
-            win,
-            "CSSUnitValue",
-        );
-
-    if (
-        typeof CSSUnitValueCtor !== "function"
-    ) {
-        throw new TypeError(
-            `Typed OM does not support CSS unit "${unit}"`,
-        );
-    }
-
-    return new CSSUnitValueCtor(
-        value,
-        getCSSUnitConstructorName(unit),
-    );
-};
 
 const readReactiveNumber = (
     slot: ReactiveStyleSlot,
@@ -590,32 +188,6 @@ const setParsedTypedValue = (
         cssValue,
     );
 };
-
-type NumericToken =
-    | {
-        kind: "number";
-        value: number;
-        unit: string | null;
-    }
-    | {
-        kind: "variable";
-        marker: string;
-    }
-    | {
-        kind: "identifier";
-        value: string;
-    }
-    | {
-        kind: "symbol";
-        value:
-            | "+"
-            | "-"
-            | "*"
-            | "/"
-            | "("
-            | ")"
-            | ",";
-    };
 
 const tokenizeNumericCSS = (
     source: string,
@@ -2571,8 +2143,6 @@ export const bindStyle = (
 // патч style.ts
 
 // --- регистрация через CSS.registerProperty (надёжнее, чем текст @property) ---
-
-const registeredProperties = new Set<string>();
 
 const ensureRegisteredNumberProperty = (
     win: any,

@@ -6,7 +6,13 @@
  * WHY: Public @fest-lib/style-lib surface — CSS-in-JS plus adopted-sheet helpers.
  */
 
+export * from "./types";
+export * from "./maps";
+export * from "./constants";
+export * from "./utils";
+export * from "./layers";
 export * from "./cssom";
+export * from "./baker";
 export {
     setStyleProperty,
     setStylePropertyTyped,

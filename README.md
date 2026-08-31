@@ -8,8 +8,14 @@ Extends `@fest-lib/dom` (sheets / `handleStyleChange`) and `@fest-lib/lure` (`bi
 
 | File | Role |
 | --- | --- |
+| `src/types.ts` | interfaces / types / meta |
+| `src/maps.ts` | Map / Set / WeakMap / WeakSet caches |
+| `src/constants.ts` | CSS unit / property / theme-attr / layer tables |
+| `src/utils.ts` | small shared helpers (detectors, parse, CSSOM guards) |
 | `src/Styles.ts` | `S`, `css`, `bindStyle`, `compileInlineStyleAttribute` |
-| `src/cssom.ts` | layers, `getStyleRule`, fetch/cache |
+| `src/layers.ts` | `@layer` order / wrap / unwrap / CSSOM `getOrCreateLayerRule` |
+| `src/cssom.ts` | `getStyleRule`, `ensureStyleScopeSelector`, fetch/cache |
+| `src/baker.ts` | computed-style bake into `@layer ux-baked` (`#id` / `data-style-id`) |
 | `src/sheets.ts` | `loadAsAdopted`, `observeStyleTree`, rehydrate |
 | `src/property.ts` | `setStyleProperty` / Typed OM write |
 | `src/Animate.ts` / `Animatable.ts` | WAAPI templates |

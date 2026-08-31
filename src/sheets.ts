@@ -7,16 +7,32 @@
  */
 import { getOrInsertComputed } from "@fest-lib/core";
 import { setStyleProperty } from "./property";
+import { OWNER, STYLE_THEME_ATTRS } from "./constants";
 import {
-    OWNER,
-    cssTextRequiresInlineStyleElement,
+    adoptedAppliedText,
+    adoptedBlobMap,
+    adoptedFilled,
+    adoptedMap,
+    styleTreeHooks,
+    styleTreeObserved,
+    styleTreeRoots,
+} from "./maps";
+import { wrapCssLayer } from "./layers";
+import {
     fetchAndCache,
     fetchAsInline,
     getStyleRule,
-    promiseOrDirect,
     setStyleURL,
-    supportsConstructableStylesheet,
 } from "./cssom";
+import {
+    cssTextRequiresInlineStyleElement,
+    isStyleHost,
+    parseOrigin,
+    promiseOrDirect,
+    readSheetRuleCount,
+    supportsConstructableStylesheet,
+    urlCanParse,
+} from "./utils";
 
 export const setStyleInRule = (selector: string, name: string, value: any) => {
     return setStyleProperty(getStyleRule(selector) as any, name, value);
@@ -28,12 +44,6 @@ export const setStyleRule = (selector: string, sheet: object) => {
         setStyleProperty(rule as any, propName, propValue)
     );
     return rule;
-};
-
-//
-export const hash = async (string: string|ArrayBuffer|Blob|File) => {
-    const hashBuffer = await crypto?.subtle?.digest('SHA-256', typeof string == "string" ? new TextEncoder().encode(string) : (string instanceof ArrayBuffer ? string : (await ((string as any)?.arrayBuffer?.()))));
-    return "sha256-" + btoa(String.fromCharCode.apply(null, new Uint8Array(hashBuffer) as unknown as number[]));
 };
 
 //
@@ -92,27 +102,6 @@ export const preloadStyle = (styles: string)=>{
 }
 
 //
-const adoptedMapSymbol = Symbol.for("dom.ts@adoptedMap");
-const adoptedMap = globalThis[adoptedMapSymbol] ??= new Map<string, CSSStyleSheet>();
-const adoptedBlobMapSymbol = Symbol.for("dom.ts@adoptedBlobMap");
-const adoptedBlobMap = globalThis[adoptedBlobMapSymbol] ??= new WeakMap<Blob | File, CSSStyleSheet>();
-const adoptedAppliedTextSymbol = Symbol.for("dom.ts@adoptedAppliedText");
-const adoptedAppliedText = globalThis[adoptedAppliedTextSymbol] ??= new WeakMap<CSSStyleSheet, string>();
-const adoptedFilledSymbol = Symbol.for("dom.ts@adoptedFilled");
-const adoptedFilled = globalThis[adoptedFilledSymbol] ??= new WeakSet<CSSStyleSheet>();
-export { adoptedMap, adoptedBlobMap };
-
-const wrapAdoptedLayer = (cssText: string, layerName: string | null): string =>
-    layerName ? `@layer ${layerName} { ${cssText} }` : cssText;
-
-const readSheetRuleCount = (sheet: CSSStyleSheet): number | null => {
-    try {
-        return sheet.cssRules.length;
-    } catch {
-        return null;
-    }
-};
-
 const rememberAdoptedText = (sheet: CSSStyleSheet, cssText: string): void => {
     adoptedAppliedText.set(sheet, cssText);
     adoptedFilled.add(sheet);
@@ -128,14 +117,6 @@ export const cssTextForAdoptedSheet = (sheet: CSSStyleSheet | null | undefined):
         if (mapped === sheet && typeof key === "string") return key;
     }
     return null;
-};
-
-export const isAdoptedSheetEmpty = (sheet: CSSStyleSheet | null | undefined): boolean => {
-    if (!sheet) return true;
-    const count = readSheetRuleCount(sheet);
-    // COMPAT: some WebViews throw on live constructable cssRules — treat as present, do not refill.
-    if (count === null) return false;
-    return count === 0;
 };
 
 export const ensureAdoptedSheetContent = (
@@ -159,12 +140,6 @@ export const ensureAdoptedSheetContent = (
     return false;
 };
 
-//
-const layerCounterSymbol = Symbol.for("dom.ts@layerCounter");
-const layerCounter = globalThis[layerCounterSymbol] ??= 0;
-export { layerCounter };
-
-//
 const applyAdoptedStyleText = (sheet: CSSStyleSheet, cssText: string): boolean => {
     if (!sheet || !cssText) return false;
     try {
@@ -179,15 +154,6 @@ const applyAdoptedStyleText = (sheet: CSSStyleSheet, cssText: string): boolean =
         if (!isImportConstraint) {
             console.warn("[DOM] Failed to apply adopted stylesheet:", error);
         }
-        return false;
-    }
-};
-
-//
-const urlCanParse = (value: string): boolean => {
-    try {
-        return typeof URL !== "undefined" && typeof URL.canParse === "function" && URL.canParse(value);
-    } catch {
         return false;
     }
 };
@@ -226,7 +192,7 @@ const loadAsAdoptedUnsafe = (styles: string | Blob | File, layerName: string | n
 
     if (typeof styles == "string" && adoptedMap?.has?.(styles)) {
         const cached = adoptedMap.get(styles)!;
-        const applied = adoptedAppliedText.get(cached) || wrapAdoptedLayer(styles, layerName);
+        const applied = adoptedAppliedText.get(cached) || wrapCssLayer(styles, layerName);
         ensureAdoptedSheetContent(cached, applied);
         if (typeof document !== "undefined" && document.adoptedStyleSheets && !document.adoptedStyleSheets.includes(cached)) {
             document.adoptedStyleSheets.push(cached);
@@ -255,7 +221,7 @@ const loadAsAdoptedUnsafe = (styles: string | Blob | File, layerName: string | n
 
     //
     if (typeof styles == "string" && !urlCanParse(styles)) {
-        const layerWrapped = wrapAdoptedLayer(styles, layerName);
+        const layerWrapped = wrapCssLayer(styles, layerName);
         adoptedMap.set(styles, sheet);
         if (!applyAdoptedStyleText(sheet as CSSStyleSheet, layerWrapped)) {
             removeAdopted(sheet);
@@ -276,7 +242,7 @@ const loadAsAdoptedUnsafe = (styles: string | Blob | File, layerName: string | n
                     loadInlineStyle(cached, undefined, layerName || "");
                     return sheet;
                 }
-                const layerWrapped = wrapAdoptedLayer(cached, layerName);
+                const layerWrapped = wrapCssLayer(cached, layerName);
                 if (!applyAdoptedStyleText(sheet as CSSStyleSheet, layerWrapped)) {
                     removeAdopted(sheet);
                     adoptedMap.delete(cached);
@@ -295,30 +261,6 @@ const loadAsAdoptedUnsafe = (styles: string | Blob | File, layerName: string | n
 }
 
 //
-const styleTreeHookSymbol = Symbol.for("dom.ts@styleTreeHooks");
-const styleTreeHooks: Set<(el: Element, reason: string) => void> =
-    globalThis[styleTreeHookSymbol] ??= new Set();
-const styleTreeObserved = new WeakSet<object>();
-const styleTreeRoots = new Set<any>();
-
-const STYLE_TREE_ATTRS = [
-    "data-theme",
-    "data-explorer-color-scheme",
-    "data-color-scheme",
-    "theme",
-    "color-scheme",
-] as const;
-
-/** INVARIANT: hyphenated / shadowed hosts are the only nodes that own adopted CSS. */
-export const isStyleHost = (node: any): node is HTMLElement => {
-    if (!node || node.nodeType !== 1) return false;
-    const name = String(node.localName || "");
-    if (name.includes("-")) return true;
-    if (node.shadowRoot) return true;
-    if (node.styles != null) return true;
-    return false;
-};
-
 const collectStyleHosts = (node: any, into: Set<Element>): void => {
     if (!node || node.nodeType === 3) return;
     if (node.nodeType === 11) {
@@ -382,7 +324,7 @@ export const observeStyleTree = (root: any): any => {
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: [...STYLE_TREE_ATTRS],
+            attributeFilter: [...STYLE_THEME_ATTRS],
         });
     } catch {
         styleTreeObserved.delete(root);
@@ -418,11 +360,6 @@ export const removeAdopted = (sheet: CSSStyleSheet | string | null | undefined):
     }
     return false;
 };
-
-//
-export type Point = DOMPoint;
-export const parseOrigin = (origin: string, element: Element): Point => { const values = origin.split(' '); return new DOMPoint(parseLength(values[0], () => element.clientWidth), parseLength(values[1], () => element.clientHeight)); } // @ts-ignore
-export const parseLength = (value: string, size: ()=>number): number => { if (value.endsWith('%')) { return (parseFloat(value) / 100) * size(); }; return parseFloat(value); }
 
 //
 export const getTransform = (el)=>{

@@ -3,11 +3,31 @@
  * FullPath: modules/projects/style.ts/src/cssom.ts
  * FIND:style-lib
  * TAG:style-lib,adopted-sheets
- * WHY: Document/shadow CSSOM helpers for @fest-lib/style-lib.
+ * WHY: Document/shadow CSSOM helpers. `@layer` text/CSSOM lives in `./layers`.
  */
 import { setStyleRule } from "./sheets";
+import { cssImportWithLayer, getOrCreateLayerRule } from "./layers";
+import {
+    adoptedLayerMap,
+    adoptedSelectorMap,
+    adoptedShadowLayerMap,
+    adoptedShadowSelectorMap,
+    blobURLMap,
+    cacheBlobContentMap,
+    cacheContentMap,
+    cacheMap,
+} from "./maps";
+import type { StyleTuple } from "./types";
+import {
+    createStyleId,
+    escapeCSSIdentifier,
+    isCssElement,
+    isDocument,
+    isShadowRoot,
+    supportsConstructableStylesheet,
+} from "./utils";
+import { OWNER } from "./constants";
 
-export const OWNER = "DOM";
 const styleElement = typeof document != "undefined" ? document.createElement("style") : null;
 
 if (styleElement) {
@@ -15,37 +35,7 @@ if (styleElement) {
     styleElement.dataset.owner = OWNER;
 }
 
-export const supportsConstructableStylesheet = (): boolean =>
-    typeof globalThis !== "undefined" &&
-    typeof (globalThis as unknown as { CSSStyleSheet?: unknown }).CSSStyleSheet === "function";
-
-export const cssTextRequiresInlineStyleElement = (css: string): boolean =>
-    typeof css === "string" && /@import\b/i.test(css);
-
-const isLayerBlockRule = (rule: CSSRule | undefined): rule is CSSLayerBlockRule =>
-    typeof CSSLayerBlockRule !== "undefined" && rule instanceof CSSLayerBlockRule;
-
-const getOrCreateLayerRule = (sheet: any, layerName: string): CSSLayerBlockRule | undefined => {
-    if (!sheet || !layerName) return undefined;
-
-    const rules = Array.from(sheet.cssRules || []) as CSSRule[];
-    const existing = rules.find((rule): rule is CSSLayerBlockRule =>
-        isLayerBlockRule(rule) && rule.name === layerName
-    );
-    if (existing) return existing;
-
-    try {
-        const ruleIndex = sheet.insertRule(`@layer ${layerName} {}`, rules.length);
-        const created = sheet.cssRules?.[ruleIndex];
-        return isLayerBlockRule(created) ? created : undefined;
-    } catch {
-        return undefined;
-    }
-};
-
-//
-export type  StyleTuple    = [selector: string, sheet: object];
-export const setStyleURL   = (base: [any, any], url: string, layer: string = "")=>{ base[0][base[1]] = (base[1] == "innerHTML") ? `@import url("${url}") ${layer && (typeof layer == "string") ? `layer(${layer})` : ""};` : url; };
+export const setStyleURL   = (base: [any, any], url: string, layer: string = "")=>{ base[0][base[1]] = (base[1] == "innerHTML") ? cssImportWithLayer(url, layer) : url; };
 export const setStyleRules = (classes: StyleTuple[]) => { return classes?.map?.((args) => setStyleRule(...args)); };
 export const getStyleLayer = (layerName: string, sheet?: any)=>{
     sheet ||= styleElement?.sheet;
@@ -55,47 +45,18 @@ export const getStyleLayer = (layerName: string, sheet?: any)=>{
 
 
 
-let styleIdCounter = 0;
-
-const isShadowRoot = (value: any): value is ShadowRoot =>
-    typeof ShadowRoot !== "undefined" &&
-    value instanceof ShadowRoot;
-
-const isDocument = (value: any): value is Document =>
-    typeof Document !== "undefined" &&
-    value instanceof Document;
-
-const isElement = (value: any): value is Element =>
-    typeof Element !== "undefined" &&
-    value instanceof Element;
-
 /**
- * CSS.escape() должен существовать в браузерах с CSSOM.
- * Fallback экранирует каждый code point и потому безопасен для ID.
+ * INVARIANT: `#id` wins over `data-style-id` (same as getStyleRule / baker).
+ * Missing `data-style-id` is assigned once and reused.
  */
-const escapeCSSIdentifier = (value: string): string => {
-    if (
-        typeof CSS !== "undefined" &&
-        typeof CSS.escape === "function"
-    ) {
-        return CSS.escape(value);
+export const ensureStyleScopeSelector = (element: Element): string => {
+    if (element.id) return `#${escapeCSSIdentifier(element.id)}`;
+    let styleId = element.getAttribute("data-style-id");
+    if (!styleId) {
+        styleId = createStyleId();
+        element.setAttribute("data-style-id", styleId);
     }
-
-    return Array
-        .from(value)
-        .map(char => `\\${char.codePointAt(0)!.toString(16)} `)
-        .join("");
-};
-
-const createStyleId = (): string => {
-    if (
-        typeof crypto !== "undefined" &&
-        typeof crypto.randomUUID === "function"
-    ) {
-        return crypto.randomUUID();
-    }
-
-    return `ux-${Date.now().toString(36)}-${(++styleIdCounter).toString(36)}`;
+    return `[data-style-id="${escapeCSSIdentifier(styleId)}"]`;
 };
 
 /**
@@ -184,26 +145,12 @@ export const getStyleRule = (
               (typeof document !== "undefined" ? document : null);
 
     const basisElement: Element | null =
-        isElement(basis) ? basis : null;
+        isCssElement(basis) ? basis : null;
 
     let scope = "";
 
-    /*
-     * Главное исключение:
-     * явный ID имеет приоритет перед data-style-id.
-     */
-    if (basisElement?.id) {
-        scope = `#${escapeCSSIdentifier(basisElement.id)}`;
-    } else if (basisElement) {
-        let styleId = basisElement.getAttribute("data-style-id");
-
-        if (!styleId) {
-            styleId = createStyleId();
-            basisElement.setAttribute("data-style-id", styleId);
-        }
-
-        scope =
-            `[data-style-id="${escapeCSSIdentifier(styleId)}"]`;
+    if (basisElement) {
+        scope = ensureStyleScopeSelector(basisElement);
     } else if (isShadowRoot(root)) {
         scope = ":host";
     } else if (isDocument(root)) {
@@ -272,18 +219,6 @@ function styleElementGlobal(): HTMLStyleElement | null {
 }
 
 //
-export const promiseOrDirect = (promise: any|Promise<any>, cb: (...args: any[]) => any) => {
-    if (typeof promise?.then == "function") { return promise?.then?.(cb); }
-    return cb(promise);
-}
-
-//
-const blobURLMapSymbol = Symbol.for("dom.ts@blobURLMap");
-const blobURLMap = globalThis[blobURLMapSymbol] ??= new WeakMap<Blob | File, string | Promise<string>>();
-const cacheMapSymbol = Symbol.for("dom.ts@cacheMap");
-const cacheMap = globalThis[cacheMapSymbol] ??= new Map<string, string | Promise<string>>();
-export { blobURLMap, cacheMap };
-//
 export const fetchAndCache = (url: string | Blob | File): any => {
     if (!url) return null;
 
@@ -334,9 +269,6 @@ export const fetchAndCache = (url: string | Blob | File): any => {
     return url as string;
 }
 
-//
-const cacheContentMap = new Map<string, string | Promise<string>>();
-const cacheBlobContentMap = new WeakMap<Blob | File, string | Promise<string>>();
 export const fetchAsInline = (url: string | Blob | File): Promise<string>|string => {
     if (!url) return "";
 
@@ -382,32 +314,20 @@ export const fetchAsInline = (url: string | Blob | File): Promise<string>|string
     return url as string;
 }
 
-//
-const adoptedSelectorMapSymbol = Symbol.for("dom.ts@adoptedSelectorMap");
-const adoptedSelectorMap = globalThis[adoptedSelectorMapSymbol] ??= new Map<string, CSSStyleSheet>();
-const adoptedShadowSelectorMapSymbol = Symbol.for("dom.ts@adoptedShadowSelectorMap");
-const adoptedShadowSelectorMap = globalThis[adoptedShadowSelectorMapSymbol] ??= new WeakMap<ShadowRoot, Map<string, CSSStyleSheet>>();
-const adoptedLayerMapSymbol = Symbol.for("dom.ts@adoptedLayerMap");
-const adoptedLayerMap = globalThis[adoptedLayerMapSymbol] ??= new Map<string, CSSLayerBlockRule>();
-const adoptedShadowLayerMapSymbol = Symbol.for("dom.ts@adoptedShadowLayerMap");
-const adoptedShadowLayerMap = globalThis[adoptedShadowLayerMapSymbol] ??= new WeakMap<ShadowRoot, Map<string, CSSLayerBlockRule>>();
-export { adoptedSelectorMap, adoptedShadowSelectorMap, adoptedLayerMap, adoptedShadowLayerMap };
-
-//
 export const getAdoptedStyleRule = (selector: string, layerName: string | null = "ux-query", basis: any = null) => {
     if (!selector) return null;
     if (!supportsConstructableStylesheet()) return null;
 
-    const root = basis instanceof ShadowRoot ? basis : (basis?.getRootNode ? basis.getRootNode({ composed: true }) : null);
-    const isShadowRoot = root instanceof ShadowRoot;
-    const targetAdoptedSheets = isShadowRoot ? root.adoptedStyleSheets : (typeof document != "undefined" ? document.adoptedStyleSheets : null);
+    const root = isShadowRoot(basis) ? basis : (basis?.getRootNode ? basis.getRootNode({ composed: true }) : null);
+    const inShadow = isShadowRoot(root);
+    const targetAdoptedSheets = inShadow ? root.adoptedStyleSheets : (typeof document != "undefined" ? document.adoptedStyleSheets : null);
 
     if (!targetAdoptedSheets) return null;
 
     const selectorKey = `${layerName || ""}:${selector}`;
     let sheet: CSSStyleSheet | undefined;
 
-    if (isShadowRoot) {
+    if (inShadow) {
         let shadowMap = adoptedShadowSelectorMap.get(root);
         if (!shadowMap) {
             shadowMap = new Map();
@@ -439,7 +359,7 @@ export const getAdoptedStyleRule = (selector: string, layerName: string | null =
     if (layerName) {
         let layerRule: CSSLayerBlockRule | undefined;
 
-        if (isShadowRoot) {
+        if (inShadow) {
             let shadowLayerMap = adoptedShadowLayerMap.get(root);
             if (!shadowLayerMap) {
                 shadowLayerMap = new Map();
@@ -453,7 +373,7 @@ export const getAdoptedStyleRule = (selector: string, layerName: string | null =
         if (!layerRule) {
             layerRule = getOrCreateLayerRule(sheet, layerName);
             if (layerRule) {
-                if (isShadowRoot) {
+                if (inShadow) {
                     let shadowLayerMap = adoptedShadowLayerMap.get(root);
                     if (!shadowLayerMap) {
                         shadowLayerMap = new Map();
@@ -502,5 +422,3 @@ export const getAdoptedStyleRule = (selector: string, layerName: string | null =
 
     return null;
 };
-
-//

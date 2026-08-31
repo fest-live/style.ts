@@ -6,134 +6,20 @@
  * WHY: Typed OM + string fallback for writing CSS properties.
  */
 import { camelToKebab, hasValue, tryStringAsNumber } from "@fest-lib/core";
-
-// ===== Типы и константы из style.ts =====
-
-type ReactiveStyleSlot = {
-    marker: string;
-    value: any;
-    multipliedByUnit?: string;
-};
-
-type TypedStyleSlot = {
-    marker: string;
-    value: any;
-    multipliedByUnit?: string;
-};
-
-type TypedOMLeaf = {
-    slot: ReactiveStyleSlot;
-    value: any;
-};
-
-type NumericTreeResult = {
-    root: any;
-    leaves: TypedOMLeaf[];
-};
-
-type NumericToken =
-    | { kind: "number"; value: number; unit: string | null }
-    | { kind: "variable"; marker: string }
-    | { kind: "identifier"; value: string }
-    | { kind: "symbol"; value: "+" | "-" | "*" | "/" | "(" | ")" | "," };
-
-//
-const CSS_DIMENSION_UNITS = new Set([
-    "%", "px", "cm", "mm", "q", "in", "pc", "pt",
-    "em", "ex", "ch", "cap", "ic", "lh",
-    "rem", "rex", "rch", "rcap", "ric", "rlh",
-    "vw", "vh", "vi", "vb", "vmin", "vmax",
-    "svw", "svh", "svi", "svb", "svmin", "svmax",
-    "lvw", "lvh", "lvi", "lvb", "lvmin", "lvmax",
-    "dvw", "dvh", "dvi", "dvb", "dvmin", "dvmax",
-    "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax",
-    "deg", "grad", "rad", "turn",
-    "s", "ms",
-    "hz", "khz",
-    "dpi", "dpcm", "dppx", "x",
-    "fr",
-]);
-
-// ===== Детекторы =====
-
-/**
- * Определяет нативные CSS Typed OM значения (CSSUnitValue, CSSMathValue, etc.)
- */
-export const isNativeCSSStyleValue = (value: any): boolean => {
-    if (value == null || typeof value !== "object") return false;
-
-    try {
-        const CSSStyleValueCtor = (globalThis as any).CSSStyleValue;
-        if (typeof CSSStyleValueCtor === "function" && value instanceof CSSStyleValueCtor) {
-            return true;
-        }
-
-        for (let prototype = value; prototype; prototype = Object.getPrototypeOf(prototype)) {
-            if (prototype?.constructor?.name === "CSSStyleValue") {
-                return true;
-            }
-        }
-    } catch {}
-
-    return false;
-};
-
-/**
- * Определяет реактивные значения { value: ... }
- */
-export const isReactiveStyleValue = (value: any): boolean => {
-    if (value == null || typeof value !== "object" || isNativeCSSStyleValue(value)) {
-        return false;
-    }
-
-    try {
-        return "value" in value;
-    } catch {
-        return false;
-    }
-};
-
-// ===== Вспомогательные функции для Typed OM =====
-
-const getWindowConstructor = (win: any, name: string): any => {
-    return win?.[name] ?? (globalThis as any)?.[name];
-};
-
-const getCSSUnitFactoryName = (unit: string): string => {
-    switch (unit.toLowerCase()) {
-        case "%": return "percent";
-        case "q": return "Q";
-        case "hz": return "Hz";
-        case "khz": return "kHz";
-        case "fr": return "flex";
-        default: return unit.toLowerCase();
-    }
-};
-
-//
-const getCSSUnitConstructorName = (unit: string): string => {
-    return unit.toLowerCase() === "%" ? "percent" : unit.toLowerCase();
-};
-
-/**
- * Создает CSS.px(value), CSS.deg(value), CSS.number(value), etc.
- */
-export const createTypedUnitValue = (win: any, unit: string, value: number): any => {
-    const CSSNamespace = win?.CSS;
-    const factoryName = getCSSUnitFactoryName(unit);
-    const factory = CSSNamespace?.[factoryName];
-
-    if (typeof factory === "function") {
-        return factory.call(CSSNamespace, value);
-    }
-
-    const CSSUnitValueCtor = getWindowConstructor(win, "CSSUnitValue");
-    if (typeof CSSUnitValueCtor !== "function") {
-        throw new TypeError(`Typed OM does not support CSS unit "${unit}"`);
-    }
-
-    return new CSSUnitValueCtor(value, getCSSUnitConstructorName(unit));
-};
+import { CSS_UNIT_TOKEN_RE, hasTypedOM } from "./constants";
+import type {
+    NumericToken,
+    NumericTreeResult,
+    ReactiveStyleSlot,
+    TypedOMLeaf,
+} from "./types";
+import {
+    createTypedUnitValue,
+    getWindowConstructor,
+    isNativeCSSStyleValue,
+    isReactiveStyleValue,
+    isUnitValue,
+} from "./utils";
 
 /**
  * Токенизация CSS-выражений для парсинга calc(), min(), max(), clamp()
@@ -154,7 +40,7 @@ const tokenizeNumericCSS = (source: string): NumericToken[] => {
         const number = /^(?:\d*\.\d+|\d+\.?\d*)(?:[eE][+-]?\d+)?/.exec(rest);
         if (number) {
             cursor += number[0].length;
-            const unitMatch = /^(%|[a-zA-Z]+)/.exec(source.slice(cursor));
+            const unitMatch = CSS_UNIT_TOKEN_RE.exec(source.slice(cursor));
             const unit = unitMatch?.[0] ?? null;
 
             if (unitMatch) cursor += unitMatch[0].length;
@@ -365,20 +251,6 @@ const parseToTypedOM = (cssValue: string, win: any): any => {
     }
 };
 
-// ... (весь остальной код из dom.ts остается без изменений до setStyleProperty)
-const hasTypedOM =
-    typeof CSSStyleValue !== "undefined" &&
-    typeof CSSUnitValue !== "undefined";
-
-//
-const isStyleValue = (val: any): val is CSSStyleValue =>
-    hasTypedOM && val instanceof CSSStyleValue;
-
-//
-const isUnitValue = (val: any): val is CSSUnitValue =>
-    hasTypedOM && val instanceof CSSUnitValue;
-
-//
 const setPropertyIfNotEqual = (
     styleRef: CSSStyleDeclaration,
     kebab: string,

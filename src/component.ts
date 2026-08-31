@@ -7,27 +7,19 @@
  * INVARIANT: lure/GLit and fl-ui/UIElement call these; do not reimplement in Glit.ts.
  */
 import {
+    adoptedStyleSheetsCache,
+    styleCache,
+    styleElementCache,
+    styleFlushPending,
+} from "./maps";
+import {
     cssTextForAdoptedSheet,
     ensureAdoptedSheetContent,
     loadAsAdopted,
     loadInlineStyle,
     registerStyleTreeHook,
 } from "./sheets";
-
-const adoptedSheetsSymbol = Symbol.for("lur.e@adoptedStyleSheetsCache");
-globalThis[adoptedSheetsSymbol] ??= new WeakMap<object, CSSStyleSheet[]>();
-export const adoptedStyleSheetsCache: WeakMap<object, CSSStyleSheet[]> =
-    globalThis[adoptedSheetsSymbol];
-
-const styleCacheSymbol = Symbol.for("lur.e@styleCache");
-globalThis[styleCacheSymbol] ??= new Map();
-export const styleCache = globalThis[styleCacheSymbol];
-
-const styleElementCacheSymbol = Symbol.for("lur.e@styleElementCache");
-globalThis[styleElementCacheSymbol] ??= new WeakMap();
-export const styleElementCache = globalThis[styleElementCacheSymbol];
-
-const HOST_CSS_FALLBACK = "data-glit-host-css";
+import { HOST_CSS_FALLBACK } from "./constants";
 
 const syncAdoptedSheetsToShadow = (bTo: any): void => {
     const root = bTo?.shadowRoot;
@@ -124,7 +116,6 @@ export const ensureHostStyles = (bTo: any): void => {
     ensureShadowCssFallback(bTo, hostCssText(bTo));
 };
 
-const styleFlushPending = new WeakSet<Element>();
 let styleFlushBatch: Element[] = [];
 let styleFlushScheduled = false;
 

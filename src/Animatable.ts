@@ -5,105 +5,26 @@
  * Reason for changes: Expose first step via toString/valueOf for style syntax;
  * Styles seeds that value as base before click/hover WAAPI.
  */
-import { parseTime, type Cleanup } from "./Animate";
+import type {
+    AnimatableApplyPlan,
+    AnimatableAttachment,
+    AnimatableOptions,
+    Cleanup,
+    ScrollDrivenOptions,
+    ViewDrivenOptions,
+} from "./types";
+import { ANIMATABLE_BRAND } from "./constants";
+import {
+    isScrollDriven,
+    isViewDriven,
+    normalizeIterations,
+    parseTime,
+} from "./utils";
 
-// animatable.ts
-export const ANIMATABLE_BRAND = Symbol.for("fest.animatable");
-
-
-export type AnimatableTrigger =
-    | "mount"
-    | "hover"
-    | "focus"
-    | "click"
-    | "visible"
-    | "manual"
-    | { value: any }
-    | ScrollDrivenOptions   // <-- новое
-    | ViewDrivenOptions;  
-
-export interface AnimatableOptions {
-    duration?: number | string;
-    delay?: number | string;
-    endDelay?: number;
-    /** Проценты 0..1 для каждого шага (как percentageSteps). */
-    offsets?: number[];
-    /** Общий easing или easing per-segment. */
-    easing?: string | string[];
-    /** -1 => Infinity */
-    iterations?: number;
-    direction?: PlaybackDirection;
-    fill?: FillMode;
-    composite?: CompositeOperation;
-    trigger?: AnimatableTrigger;
-    /** Для trigger:"hover"/"visible" — реверс при выходе (по умолчанию true). */
-    reverseOnExit?: boolean;
-    /** rootMargin/threshold для trigger:"visible". */
-    intersection?: IntersectionObserverInit;
-}
-
-
-const normalizeIterations = (n?: number): number =>
-    (n === -1 || n === Infinity) ? Infinity : Math.max(1, n ?? 1);
-
-/** Одно "прикрепление" animatable к конкретному элементу. */
-interface AnimatableAttachment {
-    element: HTMLElement;
-    animation: Animation | null;
-    cleanup: Cleanup;
-}
-
-/**
- * Описание того, КАК слот применён в шаблоне.
- * Это решает `applyStyleTemplate`, а не сам animatable.
- */
-export interface AnimatableApplyPlan {
-    /**
-     * "property" — слот занимает всё значение декларации
-     *   (`opacity:${anim}`), анимируем CSS-свойство напрямую.
-     *
-     * "custom-property" — слот участвует в выражении
-     *   (`translateX(${anim}px)`, `calc(${anim} * 2px)`),
-     *   анимируем зарегистрированное --fest-anim-* число.
-     */
-    mode: "property" | "custom-property";
-    /** Имя CSS-свойства ("opacity") или маркера ("--fest-anim-3-0"). */
-    target: string;
-    /** Приклеенная единица для сериализации значений в mode:"property". */
-    unit?: string;
-}
 
 let animatableId = 0;
 
 
-
-// animatable.ts — расширение
-export interface ScrollDrivenOptions {
-    kind: "scroll";
-    /**
-     * Источник скролла:
-     * - "nearest" (default) — ближайший скроллируемый предок
-     * - "root" — документ
-     * - "self" — сам элемент
-     * - Element | { value: Element } — конкретный скроллер (в т.ч. реактивный)
-     */
-    source?: "nearest" | "root" | "self" | Element | { value: any };
-    axis?: "block" | "inline" | "x" | "y";
-    /** animation-range: "0%" / "100px" / "contain 0%" и т.п. */
-    rangeStart?: string;
-    rangeEnd?: string;
-}
-
-export interface ViewDrivenOptions {
-    kind: "view";
-    /** Отслеживаемый subject; по умолчанию сам элемент. */
-    subject?: Element | { value: any };
-    axis?: "block" | "inline" | "x" | "y";
-    inset?: string;
-    /** "entry 0%", "cover 50%", "exit 100%"... */
-    rangeStart?: string;
-    rangeEnd?: string;
-}  // <-- новое
 
 // шорткаты, чтобы не писать kind руками
 export const onScroll = (o: Omit<ScrollDrivenOptions, "kind"> = {}): ScrollDrivenOptions =>
@@ -111,13 +32,6 @@ export const onScroll = (o: Omit<ScrollDrivenOptions, "kind"> = {}): ScrollDrive
 
 export const onView = (o: Omit<ViewDrivenOptions, "kind"> = {}): ViewDrivenOptions =>
     ({ kind: "view", ...o });
-
-
-const isScrollDriven = (t: any): t is ScrollDrivenOptions =>
-    t != null && typeof t === "object" && t.kind === "scroll";
-
-const isViewDriven = (t: any): t is ViewDrivenOptions =>
-    t != null && typeof t === "object" && t.kind === "view";
 
 
 export class AnimatableValue {
@@ -536,8 +450,3 @@ export const isAnimatableValue = (value: any): value is AnimatableValue =>
     (value as any)[ANIMATABLE_BRAND] === true;
 
 
-export type AnimatableStyleSlot = {
-    marker: string;
-    value: AnimatableValue;
-    multipliedByUnit?: string;
-};
