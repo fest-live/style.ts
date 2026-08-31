@@ -3,15 +3,24 @@
  * FullPath: modules/projects/style.ts/src/baker.ts
  * FIND:style-baker
  * TAG:style-lib,style-baker,css-layers
- * WHY: Snapshot computed tokens/colors into a late `@layer ux-baked` rule so the
- *      engine can skip var()/color-mix()/light-dark() on that host.
- * INVARIANT: selector is `#id` or `[data-style-id]` (same as cssom getStyleRule).
+ * WHY: Snapshot computed tokens/colors into a late `@layer ux-baked` rule
+ *      (`@media screen` by default) so the engine can skip var()/color-mix()/
+ *      light-dark() on that host. Print keeps the live cascade.
+ * INVARIANT: host selector is `#id` or `[data-style-id]`; rows/fields use a class.
  * INVARIANT: off-DOM / off-viewport drops the native sheet; cssText stays in cache
  *            for `cacheMs`. Theme / `--base-color` wipes cache then rebakes live hosts.
- * PERF: default categories are tokens + colors — do not bake layout unless asked.
+ * INVARIANT: write colors, then typography/motion, then `--*` tokens last
+ *            so !important custom props do not win over resolved color props.
+ * INVARIANT: explorer rows / settings fields bake one sample → class selector.
+ * PERF: default categories are colors + tokens — do not bake layout unless asked.
  */
 import {
     BAKE_LAYER,
+    BAKE_SCREEN_ALSO,
+    BAKE_SCREEN_ALSO_EXPLORER,
+    BAKE_SCREEN_ALSO_SETTINGS,
+    BAKE_SCREEN_CHROME,
+    BAKE_SCREEN_MEDIA,
     CSS_COLOR_PROPERTIES,
     CSS_MOTION_PROPERTIES,
     CSS_TYPOGRAPHY_PROPERTIES,
@@ -21,6 +30,7 @@ import {
 } from "./constants";
 import {
     bakedCache,
+    bakedFollowers,
     bakedLive,
     bakedStyles,
     rebakeBatch,
@@ -32,7 +42,7 @@ import type {
     BakeOptions,
 } from "./types";
 import { ensureStyleScopeSelector } from "./cssom";
-import { isColorToken, isElementVisible, supportsConstructableStylesheet } from "./utils";
+import { isColorToken, isElementVisible, queryFirstDeep, supportsConstructableStylesheet } from "./utils";
 import { cssLayerBlock, cssLayerOrder } from "./layers";
 import { registerStyleTreeHook } from "./sheets";
 
@@ -45,8 +55,12 @@ const normalizeCategories = (categories?: readonly BakeCategory[]): BakeCategory
     return [...new Set(list.filter(Boolean))];
 };
 
-const cacheKeyFor = (selector: string, categories: readonly BakeCategory[]): string =>
-    `${selector}\0${[...categories].sort().join(",")}`;
+const cacheKeyFor = (
+    selector: string,
+    categories: readonly BakeCategory[],
+    media: string | false = BAKE_SCREEN_MEDIA,
+): string =>
+    `${selector}\0${[...categories].sort().join(",")}\0${media === false ? "" : media}`;
 
 export const bakeThemeFingerprint = (
     root: Element | null | undefined = typeof document !== "undefined" ? document.documentElement : null,
@@ -78,6 +92,15 @@ const takeProp = (into: Map<string, string>, cs: CSSStyleDeclaration, name: stri
     into.set(name, value);
 };
 
+const COLOR_PROP_SET: ReadonlySet<string> = new Set(CSS_COLOR_PROPERTIES);
+
+/** 0 = color props, 1 = other longhands, 2 = custom properties. */
+const bakeDeclRank = (name: string): number => {
+    if (name.startsWith("--")) return 2;
+    if (COLOR_PROP_SET.has(name)) return 0;
+    return 1;
+};
+
 export const collectBakedDeclarations = (
     cs: CSSStyleDeclaration,
     categories: readonly BakeCategory[],
@@ -85,13 +108,6 @@ export const collectBakedDeclarations = (
     const into = new Map<string, string>();
     const set = new Set(categories);
 
-    if (set.has("tokens") || set.has("colors")) {
-        for (let i = 0; i < cs.length; i++) {
-            const name = cs.item(i);
-            if (!name.startsWith("--")) continue;
-            if (set.has("tokens") || isColorToken(name)) takeProp(into, cs, name);
-        }
-    }
     if (set.has("colors")) {
         for (const name of CSS_COLOR_PROPERTIES) takeProp(into, cs, name);
     }
@@ -101,6 +117,13 @@ export const collectBakedDeclarations = (
     if (set.has("motion")) {
         for (const name of CSS_MOTION_PROPERTIES) takeProp(into, cs, name);
     }
+    if (set.has("tokens") || set.has("colors")) {
+        for (let i = 0; i < cs.length; i++) {
+            const name = cs.item(i);
+            if (!name.startsWith("--")) continue;
+            if (set.has("tokens") || isColorToken(name)) takeProp(into, cs, name);
+        }
+    }
     return into;
 };
 
@@ -108,17 +131,91 @@ export const buildBakedCssText = (
     selector: string,
     declarations: Map<string, string> | Iterable<readonly [string, string]>,
     layer: string = BAKE_LAYER,
+    media: string | false = BAKE_SCREEN_MEDIA,
 ): string => {
     const body: string[] = [];
-    for (const [name, value] of declarations) {
+    const rows = [...declarations].sort((a, b) => bakeDeclRank(a[0]) - bakeDeclRank(b[0]));
+    for (const [name, value] of rows) {
         if (!name || !value) continue;
-        body.push(`${name}: ${value};`);
+        const baked = value.replace(/\s*!important\s*$/i, "").trim();
+        if (!baked) continue;
+        body.push(`${name}: ${baked} !important;`);
     }
     if (!body.length) return "";
+    const rule = `${selector} {\n${body.join("\n")}\n}`;
+    const inner = media ? `@media ${media} {\n${rule}\n}` : rule;
     return [
         cssLayerOrder(layer),
-        cssLayerBlock(layer, `${selector} {\n${body.join("\n")}\n}`),
+        cssLayerBlock(layer, inner),
     ].filter(Boolean).join("");
+};
+
+/** View host plus closest window / modal chrome. */
+export const collectBakeScreenHosts = (
+    root: HTMLElement | null | undefined,
+): HTMLElement[] => {
+    if (!root || root.nodeType !== 1) return [];
+    const hosts = new Set<HTMLElement>([root]);
+    const chrome = root.closest?.(BAKE_SCREEN_CHROME.join(", "));
+    if (chrome instanceof HTMLElement) hosts.add(chrome);
+    return [...hosts];
+};
+
+export type BakeAlsoHit = {
+    el: HTMLElement;
+    selector: string;
+};
+
+export const bakeAlsoQueriesFor = (root: HTMLElement | null | undefined): readonly string[] => {
+    if (!root) return [];
+    if (root.classList?.contains("view-settings") || root.closest?.(".view-settings")) {
+        return BAKE_SCREEN_ALSO_SETTINGS;
+    }
+    if (
+        root.classList?.contains("view-explorer") ||
+        root.closest?.(".view-explorer") ||
+        root.querySelector?.("ui-file-manager")
+    ) {
+        return BAKE_SCREEN_ALSO_EXPLORER;
+    }
+    return [];
+};
+
+/**
+ * One sample per query. Same tree as `root` → scope under the view selector;
+ * nested shadow (explorer rows) → write the query as-is into that shadow sheet.
+ */
+export const collectBakeAlsoHosts = (
+    root: HTMLElement | null | undefined,
+    queries: readonly string[] = BAKE_SCREEN_ALSO,
+    pierceShadow = true,
+): BakeAlsoHit[] => {
+    if (!root || !queries.length) return [];
+    const rootSel = ensureStyleScopeSelector(root);
+    const find = pierceShadow ? queryFirstDeep : (scope: ParentNode, sel: string) => {
+        try {
+            const hit = scope.querySelector(sel);
+            return hit instanceof HTMLElement ? hit : null;
+        } catch {
+            return null;
+        }
+    };
+    const grouped = new Map<HTMLElement, string[]>();
+    for (const query of queries) {
+        const q = String(query || "").trim();
+        if (!q) continue;
+        const el = find(root, q);
+        if (!el || el === root) continue;
+        const sameTree = el.getRootNode() === root.getRootNode();
+        const sel = sameTree ? `${rootSel} ${q}` : q;
+        const list = grouped.get(el);
+        if (list) {
+            if (!list.includes(sel)) list.push(sel);
+        } else {
+            grouped.set(el, [sel]);
+        }
+    }
+    return [...grouped].map(([el, sels]) => ({ el, selector: sels.join(", ") }));
 };
 
 const adoptedList = (el: Element): CSSStyleSheet[] | null => {
@@ -278,12 +375,18 @@ const ensureBakeIO = (): IntersectionObserver | null => {
     return bakeIO;
 };
 
-const ensureBakedRecord = (el: HTMLElement, selector: string, categories: BakeCategory[]): BakedStyleSheet => {
+const ensureBakedRecord = (
+    el: HTMLElement,
+    selector: string,
+    categories: BakeCategory[],
+    media: string | false = BAKE_SCREEN_MEDIA,
+): BakedStyleSheet => {
     let baked = bakedStyles.get(el);
     if (baked) {
         baked.selector = selector;
         baked.categories = categories;
-        baked.cacheKey = cacheKeyFor(selector, categories);
+        baked.media = media;
+        baked.cacheKey = cacheKeyFor(selector, categories, media);
         return baked;
     }
     const canConstruct = supportsConstructableStylesheet();
@@ -295,7 +398,8 @@ const ensureBakedRecord = (el: HTMLElement, selector: string, categories: BakeCa
         cssText: "",
         fingerprint: "",
         adopted: false,
-        cacheKey: cacheKeyFor(selector, categories),
+        cacheKey: cacheKeyFor(selector, categories, media),
+        media,
     };
     if (baked.styleEl) {
         baked.styleEl.dataset.uxBaked = "";
@@ -312,7 +416,12 @@ const flushRebake = (): void => {
     rebakeBatch.clear();
     for (const el of batch) {
         if (!el.isConnected || !bakedStyles.has(el)) continue;
-        bakeComputedStyle(el);
+        const baked = bakedStyles.get(el);
+        bakeComputedStyle(el, baked ? {
+            categories: baked.categories,
+            selector: baked.selector,
+            media: baked.media,
+        } : {});
     }
 };
 
@@ -387,9 +496,10 @@ export const bakeComputedStyle = (
     const categories = normalizeCategories(options.categories);
     const layer = options.layer || BAKE_LAYER;
     const cacheMs = options.cacheMs ?? DEFAULT_CACHE_MS;
-    const selector = ensureStyleScopeSelector(el);
+    const media = options.media === undefined ? BAKE_SCREEN_MEDIA : options.media;
+    const selector = options.selector?.trim() || ensureStyleScopeSelector(el);
     const fingerprint = bakeThemeFingerprint(undefined, el);
-    const baked = ensureBakedRecord(el, selector, categories);
+    const baked = ensureBakedRecord(el, selector, categories, media);
     baked.fingerprint = fingerprint;
 
     const cached = bakedCache.get(baked.cacheKey);
@@ -398,7 +508,7 @@ export const bakeComputedStyle = (
         cssText = cached.cssText;
     } else {
         const cs = getComputedStyle(el);
-        cssText = buildBakedCssText(selector, collectBakedDeclarations(cs, categories), layer);
+        cssText = buildBakedCssText(selector, collectBakedDeclarations(cs, categories), layer, media);
     }
 
     if (!cssText) {
@@ -446,8 +556,92 @@ export const rebakeComputedStyle = (
         baked.cssText = "";
         dropCache(baked.cacheKey);
     }
-    return bakeComputedStyle(el, options ?? (baked ? { categories: baked.categories } : {}));
+    return bakeComputedStyle(el, options ?? (baked ? {
+        categories: baked.categories,
+        selector: baked.selector,
+        media: baked.media,
+    } : {}));
 };
 
 export const getBakedStyle = (el: HTMLElement | null | undefined): BakedStyleSheet | undefined =>
     el ? bakedStyles.get(el) : undefined;
+
+/**
+ * Bake tokens + colors for a view host (and closest window / modal) under `@media screen`.
+ * WHY: explorer / markdown keep `color-mix` / `light-dark` for print; screen uses the snapshot.
+ * INVARIANT: rows / fields are one sample → class selector, not a sheet per item.
+ */
+export const bakeScreenColors = (
+    root: HTMLElement | null | undefined,
+    options: BakeOptions = {},
+): BakedStyleSheet[] => {
+    const opts: BakeOptions = {
+        media: BAKE_SCREEN_MEDIA,
+        pierceShadow: options.pierceShadow !== false,
+        ...options,
+    };
+    const hosts = collectBakeScreenHosts(root);
+    const extras = collectBakeAlsoHosts(
+        root,
+        opts.also ?? bakeAlsoQueriesFor(root),
+        opts.pierceShadow !== false,
+    );
+    const out: BakedStyleSheet[] = [];
+    const followers = new Set<HTMLElement>();
+    for (const el of hosts) {
+        const baked = bakeComputedStyle(el, opts);
+        if (baked) out.push(baked);
+    }
+    for (const { el, selector } of extras) {
+        if (hosts.includes(el)) continue;
+        const baked = bakeComputedStyle(el, { ...opts, selector });
+        if (baked) out.push(baked);
+        followers.add(el);
+    }
+    if (root) {
+        const prev = bakedFollowers.get(root);
+        if (prev) {
+            for (const el of prev) {
+                if (!followers.has(el) && !hosts.includes(el)) unbakeComputedStyle(el, true);
+            }
+        }
+        if (followers.size) bakedFollowers.set(root, followers);
+        else bakedFollowers.delete(root);
+    }
+    return out;
+};
+
+export const unbakeScreenColors = (
+    root: HTMLElement | null | undefined,
+    keepCache = true,
+): void => {
+    if (!root) return;
+    const followers = bakedFollowers.get(root);
+    bakedFollowers.delete(root);
+    for (const el of collectBakeScreenHosts(root)) unbakeComputedStyle(el, keepCache);
+    if (followers) {
+        for (const el of followers) unbakeComputedStyle(el, keepCache);
+    }
+};
+
+export const scheduleBakeScreenColors = (
+    root: HTMLElement | null | undefined,
+    options?: BakeOptions,
+): void => {
+    const run = (retryMiss = true): void => {
+        bakeScreenColors(root, options);
+        if (!retryMiss || !root) return;
+        const queries = options?.also ?? bakeAlsoQueriesFor(root);
+        const pierce = options?.pierceShadow !== false;
+        if (!queries.length) return;
+        const missed = queries.some((sel) => !(pierce ? queryFirstDeep(root, sel) : root.querySelector(sel)));
+        if (missed && typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(() => run(false));
+        }
+    };
+    if (!root || typeof requestAnimationFrame !== "function") {
+        run(false);
+        return;
+    }
+    requestAnimationFrame(() => run(true));
+};

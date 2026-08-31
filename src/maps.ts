@@ -101,6 +101,11 @@ export const rebakeBatch = shared(
     "style-lib@rebakeBatch",
     () => new Set<HTMLElement>(),
 );
+/** Screen-bake extras (rows / fields) keyed by the view root. */
+export const bakedFollowers = shared(
+    "style-lib@bakedFollowers",
+    () => new WeakMap<HTMLElement, Set<HTMLElement>>(),
+);
 
 // --- GLit host CSS ---
 export const adoptedStyleSheetsCache = shared(

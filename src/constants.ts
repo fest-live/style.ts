@@ -132,8 +132,37 @@ export const LAYER_OPEN = /^@layer\s+([a-zA-Z0-9_.-]+)\s*\{/;
 export const OWNER = "DOM";
 export const HOST_CSS_FALLBACK = "data-glit-host-css";
 export const BAKE_LAYER = "ux-baked";
-export const DEFAULT_CATEGORIES = ["tokens", "colors"] as const;
+/** Cook colors first; custom properties last. Same set either order. */
+export const DEFAULT_CATEGORIES = ["colors", "tokens"] as const;
 export const DEFAULT_CACHE_MS = 30_000;
+export const BAKE_SCREEN_MEDIA = "screen";
+/** Window / modal chrome that inherits view tokens (`explorer` `@media screen`). */
+export const BAKE_SCREEN_CHROME = [
+    "ui-window-frame",
+    "ui-modal",
+    "app-box",
+    ".ui-modal-dialog",
+    ".ui-modal-panel",
+] as const;
+/** Explorer file rows (FileManager shadow). One sample → class selector. */
+export const BAKE_SCREEN_ALSO_EXPLORER = [
+    ".row.c2-surface",
+    ".row.c2-surface[data-kind=directory]",
+    ".row.c2-surface[data-kind=file]",
+    ".row.c2-surface .c.name",
+    ".fm-grid-header",
+] as const;
+/** Settings fields. One sample → scoped class selector. */
+export const BAKE_SCREEN_ALSO_SETTINGS = [
+    ".field",
+    ".form-input",
+    ".form-select",
+    ".field-control",
+] as const;
+export const BAKE_SCREEN_ALSO = [
+    ...BAKE_SCREEN_ALSO_EXPLORER,
+    ...BAKE_SCREEN_ALSO_SETTINGS,
+] as const;
 export const ANIMATABLE_BRAND = Symbol.for("fest.animatable");
 
 export const hasTypedOM =

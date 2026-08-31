@@ -37,12 +37,24 @@ export type BakedStyleSheet = {
     fingerprint: string;
     adopted: boolean;
     cacheKey: string;
+    media: string | false;
 };
 
 export type BakeOptions = {
     categories?: readonly BakeCategory[];
     layer?: string;
     cacheMs?: number;
+    /** Wrap baked rules in `@media …`. `false` skips wrap. Default `"screen"`. */
+    media?: string | false;
+    /** Written selector. Default `#id` / `[data-style-id]`. Use a class for rows/fields. */
+    selector?: string;
+    /**
+     * First match per query (light or pierced shadow). Written as that selector,
+     * scoped to the view root when the sample lives in the same tree.
+     */
+    also?: readonly string[];
+    /** Walk nested `shadowRoot` when resolving `also`. Default true for screen bake. */
+    pierceShadow?: boolean;
 };
 
 export type BakedCacheEntry = {

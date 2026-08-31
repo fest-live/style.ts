@@ -373,3 +373,32 @@ export const isStyleValue = (val: any): val is CSSStyleValue =>
 
 export const isUnitValue = (val: any): val is CSSUnitValue =>
     hasTypedOM && val instanceof CSSUnitValue;
+
+/** First `querySelector` hit in `root`, then nested `shadowRoot`s. */
+export const queryFirstDeep = (
+    root: ParentNode | null | undefined,
+    selector: string,
+): HTMLElement | null => {
+    if (!root || !selector) return null;
+    const tryQuery = (scope: ParentNode): HTMLElement | null => {
+        try {
+            const hit = (scope as Element).querySelector?.(selector);
+            return hit instanceof HTMLElement ? hit : null;
+        } catch {
+            return null;
+        }
+    };
+    const direct = tryQuery(root);
+    if (direct) return direct;
+    if (root instanceof Element && root.shadowRoot) {
+        const inner = queryFirstDeep(root.shadowRoot, selector);
+        if (inner) return inner;
+    }
+    if (typeof (root as Element).querySelectorAll !== "function") return null;
+    for (const el of (root as Element).querySelectorAll("*")) {
+        if (!el.shadowRoot) continue;
+        const hit = queryFirstDeep(el.shadowRoot, selector);
+        if (hit) return hit;
+    }
+    return null;
+};
