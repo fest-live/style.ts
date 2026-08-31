@@ -5,7 +5,7 @@
  * TAG:style-lib
  * WHY: Typed OM + string fallback for writing CSS properties.
  */
-import { camelToKebab, hasValue, tryStringAsNumber } from "@fest-lib/core";
+import { $avoidTrigger, camelToKebab, hasValue, isVal, isValueUnit, tryStringAsNumber } from "@fest-lib/core";
 import { CSS_UNIT_TOKEN_RE, hasTypedOM } from "./constants";
 import type {
     NumericToken,
@@ -427,4 +427,17 @@ export const setStyleProperty = (
         : setStylePropertyFallback(element, name, value, importance);
 };
 
-// Остальной код dom.ts без изменений...
+/** WHY: lives here so `/fest/style-lib.js` does not import Handler from `@fest-lib/dom`. */
+export const handleStyleChange = (el?: HTMLElement | null, prop?: string, val?: any) => {
+    const styleRef = el?.style;
+    if (!prop || typeof prop !== "string" || !el || !styleRef) return el;
+    const $ref: any = val;
+    $avoidTrigger($ref, () => {
+        if (isVal(val) || hasValue(val) || isValueUnit(val)) {
+            setStyleProperty(el, prop, val);
+        } else if (val == null) {
+            el.style.removeProperty(camelToKebab(prop));
+        }
+    });
+    return el;
+};

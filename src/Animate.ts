@@ -6,7 +6,7 @@
  */
 import { camelToKebab } from "@fest-lib/core";
 import { S } from "./Styles";
-import { bindWith } from "../../lur.e/src/lure/core/Binding";
+import { bindWith } from "./bind";
 import type {
     AnimationKeyframes,
     AnimationOptions,

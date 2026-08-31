@@ -5,8 +5,8 @@
  * TAG:style-lib
  * WHY: CSS-in-JS templates `S` / `css`, StyleBinding, and inline attribute compile.
  */
-import { bindWith } from "../../lur.e/src/lure/core/Binding";
-import { handleStyleChange } from "../../dom.ts/src/mixin/Handler";
+import { bindWith } from "./bind";
+import { handleStyleChange } from "./property";
 import { isAnimatableValue } from "./Animatable";
 import { registeredProperties } from "./maps";
 import type {

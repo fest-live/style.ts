@@ -18,6 +18,8 @@ export {
     setStylePropertyTyped,
     setStylePropertyFallback,
 } from "./property";
+/* WHY: do not re-export handleStyleChange / bindWith — dom and lure already own those names.
+ * Internal copies in property.ts / bind.ts stay private so Rolldown does not see two bindings. */
 export * from "./sheets";
 export * from "./component";
 export * from "./Styles";
