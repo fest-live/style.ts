@@ -411,6 +411,30 @@ export class AnimatableValue {
             return () => unsubscribe?.();
         }
 
+        // WHY: lifecycle triggers start on u2-before-*; data-hidden / data-removing is the CSS-bind backup.
+        if (trigger === "show" || trigger === "hide" || trigger === "remove") {
+            const eventName =
+                trigger === "show" ? "u2-before-show" :
+                trigger === "hide" ? "u2-before-hide" : "u2-before-remove";
+            const attr = trigger === "remove" ? "data-removing" : "data-hidden";
+            const wantPresent = trigger !== "show";
+            const onEvent = (ev: Event) => {
+                if (ev.defaultPrevented) return;
+                playForward();
+            };
+            element.addEventListener(eventName, onEvent);
+            const mo = new MutationObserver(() => {
+                const present = element.hasAttribute(attr);
+                if (present === wantPresent) playForward();
+                else if (reverseOnExit && attachment.animation) playBackward();
+            });
+            mo.observe(element, { attributes: true, attributeFilter: [attr] });
+            return () => {
+                element.removeEventListener(eventName, onEvent);
+                mo.disconnect();
+            };
+        }
+
         return () => {};
     }
 

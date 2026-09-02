@@ -159,7 +159,7 @@ export interface AnimationKeyframes {
 
 export interface AnimationOptions {
     keyframes?: AnimationKeyframes;
-    properties: Record<string, any>[] | string;
+    properties?: Record<string, any> | Record<string, any>[] | string;
     offsets?: number[];
     /** Duration in milliseconds or CSS time string */
     duration?: number | string;
@@ -209,9 +209,18 @@ export type AnimatableTrigger =
     | "click"
     | "visible"
     | "manual"
+    | "show"
+    | "hide"
+    | "remove"
     | { value: any }
     | ScrollDrivenOptions
     | ViewDrivenOptions;
+
+export type CssAnimationOptions = AnimationOptions & {
+    trigger?: AnimatableTrigger;
+    selector?: string;
+    reverseOnExit?: boolean;
+};
 
 export interface AnimatableOptions {
     duration?: number | string;

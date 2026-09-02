@@ -24,26 +24,55 @@ import {
 let animationTemplateId = 0;
 
 
-//
-const parsePropertyList = (options: AnimationOptions)=>{
-    const fromString: (Record<string, string> | Keyframe)[] = [];
+// WHY: appear/decorShow pass { opacity: [0, 1] }; animate() also hands a Map of arrays.
+const parsePropertyList = (
+    options: AnimationOptions,
+    extra?: Map<string, PropertyAnimation>,
+): PropertyAnimation[] => {
+    if (extra instanceof Map && extra.size > 0) {
+        return Array.from(extra.values());
+    }
+    const fromKeyframes = options.keyframes?.properties;
+    if (fromKeyframes instanceof Map && fromKeyframes.size > 0) {
+        return Array.from(fromKeyframes.values());
+    }
+
+    const fromString: PropertyAnimation[] = [];
     if (typeof options.properties == "string") {
         const props: string[] = options.properties?.trim?.()?.split?.(";");
-        fromString.push(...(Array.from(props || [])?.map?.(($pair: string)=>{
+        fromString.push(...(Array.from(props || [])?.map?.(($pair: string) => {
             if ($pair?.includes?.(":")) {
                 const pair = $pair?.split?.(":") ?? [];
                 const value = pair?.slice?.(1, -1)?.join?.(":");
                 const property = $pair?.[0];
-                return { [property?.trim?.()]: value?.trim?.() };
+                return { property: property?.trim?.(), values: [value?.trim?.()] };
             }
             return null;
-        })?.filter?.((a)=>a != null) || []));
+        })?.filter?.((a) => a != null) || []));
+        return fromString;
     }
 
-    //
-    const propertyList: (Record<string, any> | Keyframe)[] = Array.from(Array.isArray(options.properties) ? options.properties : fromString);
-    return propertyList;
-}
+    if (Array.isArray(options.properties)) {
+        return options.properties.map((item: any, i) => {
+            if (item && Array.isArray(item.values) && item.property) return item as PropertyAnimation;
+            const entries = Object.entries(item || {}).filter(([k]) => k !== "offset" && k !== "easing");
+            const value = entries[0]?.[1];
+            return {
+                property: entries[0]?.[0] ?? `p${i}`,
+                values: value == null ? [] : Array.isArray(value) ? value : [value],
+            };
+        });
+    }
+
+    if (options.properties && typeof options.properties === "object") {
+        return Object.entries(options.properties).map(([property, values]) => ({
+            property,
+            values: Array.isArray(values) ? values : [values],
+        }));
+    }
+
+    return fromString;
+};
 
 /**
  * Parse A template literal into animation keyframes.
@@ -131,9 +160,12 @@ const processAnimationValues = (values: any[],): {
 /**
  * Build Web Animations API keyframes from parsed template.
  */
-const buildWebAnimationKeyframes = (options: AnimationOptions): Keyframe[] => {
+export const buildWebAnimationKeyframes = (
+    options: AnimationOptions,
+    extra?: Map<string, PropertyAnimation>,
+): Keyframe[] => {
     const globalOffsets = options?.offsets;
-    const propertyList = parsePropertyList(options);
+    const propertyList = parsePropertyList(options, extra);
 
     if (propertyList.length === 0) {
         throw new Error("No animatable properties found in A template");
@@ -179,7 +211,7 @@ const buildWebAnimationKeyframes = (options: AnimationOptions): Keyframe[] => {
 /**
  * Build timing configuration for Web Animations API.
  */
-const buildAnimationTiming = (options: AnimationOptions): KeyframeAnimationOptions => {
+export const buildAnimationTiming = (options: AnimationOptions): KeyframeAnimationOptions => {
     const duration = parseTime(options.duration ?? 300);
     const delay = parseTime(options.delay ?? 0);
     const iterations = normalizeIterationCount(options.iterationCount);
@@ -291,9 +323,14 @@ export const A = (strings: TemplateStringsArray, ...values: any[]): AnimationKey
  * ```
  */
 export const doAnimation = (element: HTMLElement, config: AnimationOptions, keyframes?: Map<string, PropertyAnimation>): { animation: Animation; cleanup: Cleanup } => {
-    
+    const canAnimate = element != null && typeof (element as any).animate === "function";
+    const isElement = typeof Element !== "undefined" && element instanceof Element;
+    if (!isElement && !canAnimate) {
+        throw new TypeError("doAnimation requires an Element");
+    }
+
     // Check if any values are reactive
-    const propertyList = parsePropertyList(config);
+    const propertyList = parsePropertyList(config, keyframes);
     const hasAnyReactive = propertyList.some(prop => {
         const { hasReactive } = processAnimationValues(prop.values);
         return hasReactive;
@@ -304,7 +341,7 @@ export const doAnimation = (element: HTMLElement, config: AnimationOptions, keyf
     }
     
     // Static animation
-    const frames = buildWebAnimationKeyframes(config);
+    const frames = buildWebAnimationKeyframes(config, keyframes);
     const timing = buildAnimationTiming(config);
     const animation = element.animate(frames, timing);
     
@@ -334,8 +371,13 @@ export const animate = (
     options: AnimationOptions,
 ): { animation: Animation; cleanup: Cleanup } => {
     const properties = new Map<string, PropertyAnimation>();
-    
-    for (const [property, values] of Object.entries(options.properties)) {
+    const record = options.properties;
+    // WHY: AnimationOptions.properties is string | array | record | undefined.
+    if (record == null || typeof record === "string" || Array.isArray(record)) {
+        return doAnimation(element, options);
+    }
+
+    for (const [property, values] of Object.entries(record)) {
         if (!Array.isArray(values)) {
             throw new TypeError(`animate() expects arrays of values, got ${typeof values} for ${property}`);
         }

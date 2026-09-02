@@ -164,6 +164,8 @@ export const BAKE_SCREEN_ALSO = [
     ...BAKE_SCREEN_ALSO_SETTINGS,
 ] as const;
 export const ANIMATABLE_BRAND = Symbol.for("fest.animatable");
+export const ANIM_LAYER = "ux-anim";
+export const ANIM_TRIGGER_NAME = "--fest-t";
 
 export const hasTypedOM =
     typeof CSSStyleValue !== "undefined" &&

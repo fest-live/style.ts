@@ -130,3 +130,15 @@ export const registeredProperties = shared(
     "style-lib@registeredProperties",
     () => new Set<string>(),
 );
+
+// --- CSSOM animation keyframes ---
+export const animKeyframeRefs = shared(
+    "style.ts@animKeyframeRefs",
+    () => new Map<string, {
+        name: string;
+        count: number;
+        keyframesRule: any;
+        hosts: Set<any>;
+        hostCounts: Map<any, number>;
+    }>(),
+);
