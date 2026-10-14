@@ -74,7 +74,7 @@ export const loadStyleSheet = (inline: string|File|Blob, base?: [any, any], laye
 
 //
 export const loadBlobStyle = (inline: string) => {
-    const style = typeof document != "undefined" ? document.createElement("link") : null;
+    const style = typeof document != "undefined" ? document?.createElement?.("link") : null;
     if (style) style.fetchPriority = "high";
     if (style) {
         Object.assign(style, { rel: "stylesheet", type: "text/css", crossOrigin: "same-origin" }); style.dataset.owner = OWNER; loadStyleSheet(inline, [style, "href"]); typeof document != "undefined" ? document.head.append(style) : null; return style;
@@ -86,7 +86,7 @@ export const loadBlobStyle = (inline: string) => {
 export const loadInlineStyle = (inline: string, rootElement: any = typeof document != "undefined" ? document?.head : null, layer: string = "") => {
     //if (!rootElement) return;
     const PLACE = (rootElement?.querySelector?.("head") ?? rootElement); if (typeof HTMLHeadElement != "undefined" && PLACE instanceof HTMLHeadElement) { return loadBlobStyle(inline); } // @ts-ignore
-    const style = typeof document != "undefined" ? document.createElement("style") : null; if (style) { style.dataset.owner = OWNER; loadStyleSheet(inline, [style, "innerHTML"], layer); PLACE?.prepend?.(style); return style; }
+    const style = typeof document != "undefined" ? document?.createElement?.("style") : null; if (style) { style.dataset.owner = OWNER; loadStyleSheet(inline, [style, "innerHTML"], layer); PLACE?.prepend?.(style); return style; }
     return null;
 };
 

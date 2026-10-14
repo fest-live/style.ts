@@ -28,7 +28,7 @@ import {
 } from "./utils";
 import { OWNER } from "./constants";
 
-const styleElement = typeof document != "undefined" ? document.createElement("style") : null;
+const styleElement = typeof document != "undefined" ? document?.createElement?.("style") : null;
 
 if (styleElement) {
     document.querySelector("head")?.appendChild?.(styleElement);
