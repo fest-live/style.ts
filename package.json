@@ -1,7 +1,7 @@
 {
     "name": "@fest-lib/style-lib",
     "description": "fest-lib style: CSS-in-JS (S/css), Typed OM, adopted sheets, WAAPI helpers",
-    "version": "0.1.21",
+    "version": "0.1.22",
     "license": "MIT",
     "type": "module",
     "sideEffects": true,
@@ -42,17 +42,17 @@
         "./index.js": "./dist/style-lib.js"
     },
     "dependencies": {
-        "culori": ">=4.0.2",
-        "@fest-lib/object": "github:fest-live/object.ts#main",
-        "@fest-lib/core": "github:fest-live/core.ts#main",
-        "@fest-lib/dom": "github:fest-live/dom.ts#main",
-        "@fest-lib/lure": "github:fest-live/lur.e#main"
-    },
-    "peerDependencies": {
-        "@fest-lib/object": ">=0.1.0",
         "@fest-lib/core": ">=0.1.0",
         "@fest-lib/dom": ">=0.1.0",
-        "@fest-lib/lure": ">=0.1.0"
+        "@fest-lib/lure": ">=0.1.0",
+        "@fest-lib/object": ">=0.1.0",
+        "culori": ">=4.0.2"
+    },
+    "peerDependencies": {
+        "@fest-lib/core": ">=0.1.0",
+        "@fest-lib/dom": ">=0.1.0",
+        "@fest-lib/lure": ">=0.1.0",
+        "@fest-lib/object": ">=0.1.0"
     },
     "scripts": {
         "test": "vite --host 0.0.0.0",
@@ -72,6 +72,7 @@
     },
     "devDependencies": {
         "@types/node": ">=26.4.1",
+        "css-typed-om": "^1.0.0",
         "sass": ">=1.104.0",
         "typescript": "^6.0.3",
         "vite": "^8.2.2",

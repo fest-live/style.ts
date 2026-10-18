@@ -6,6 +6,7 @@
  * WHY: Public @fest-lib/style-lib surface — CSS-in-JS plus adopted-sheet helpers.
  */
 
+import "css-typed-om";
 export * from "./types";
 export * from "./maps";
 export * from "./constants";
