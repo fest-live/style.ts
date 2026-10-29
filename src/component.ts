@@ -126,7 +126,7 @@ export const scheduleEnsureHostStyles = (bTo: any): void => {
     styleFlushBatch.push(bTo);
     if (styleFlushScheduled) return;
     styleFlushScheduled = true;
-    queueMicrotask(() => {
+    scheduler?.yield?.()?.then?.(() => {
         styleFlushScheduled = false;
         const batch = styleFlushBatch;
         styleFlushBatch = [];

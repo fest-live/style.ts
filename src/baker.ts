@@ -429,7 +429,7 @@ const scheduleRebake = (el: HTMLElement): void => {
     rebakeBatch.add(el);
     if (rebakeQueued) return;
     rebakeQueued = true;
-    queueMicrotask(flushRebake);
+    scheduler?.yield?.()?.then?.(flushRebake);
 };
 
 export const invalidateBakedStyles = (reason = "theme"): void => {
