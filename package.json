@@ -1,7 +1,7 @@
 {
     "name": "@fest-lib/style-lib",
     "description": "fest-lib style: CSS-in-JS (S/css), Typed OM, adopted sheets, WAAPI helpers",
-    "version": "0.1.25",
+    "version": "0.1.26",
     "license": "MIT",
     "type": "module",
     "sideEffects": true,
