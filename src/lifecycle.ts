@@ -7,7 +7,7 @@
  * INVARIANT: appear cancels in-flight hide; disappear cancels in-flight show; cancelled hide does not complete.
  * WHY: Observer SoT only — @fest-lib/dom barrel re-exports style-lib (cycle) and agate OffscreenCanvas.
  */
-import { observeAttributeBySelector } from "../../dom.ts/src/mixin/Observer";
+import { observeAttributeBySelector } from "@fest-lib/dom";
 import { animate, buildAnimationTiming, buildWebAnimationKeyframes, doAnimation } from "./Animate";
 import type { AnimationOptions } from "./types";
 
@@ -127,11 +127,30 @@ const play = async (
     }
 };
 
-export const appear = (el: any, options?: AnimationOptions | null) =>
-    play(el, options, "show", "u2-before-show", "u2-appear");
+const inertStates = new WeakMap();
+const saveInertState = (el)=>{
+    inertStates.set(el, {
+        inert: el.inert,
+        ariaHidden: el.getAttribute('aria-hidden') || el.ariaHidden
+    }); 
+}
 
-export const disappear = (el: any, options?: AnimationOptions | null) =>
-    play(el, options, "hide", "u2-before-hide", "u2-hidden");
+const restoreFromInertState = (el)=>{
+    const state = inertStates.get(el);
+    if (state) {
+        el.inert = state.inert;
+        el.setAttribute('aria-hidden', el.ariaHidden = state.ariaHidden);
+    }
+}
+
+export const appear = (el: any, options?: AnimationOptions | null) => {
+    return play(el, options, "show", "u2-before-show", "u2-appear")?.finally?.(()=>restoreFromInertState(el));
+}
+
+export const disappear = (el: any, options?: AnimationOptions | null) => {
+    saveInertState(el); el.inert = true; el.setAttribute('aria-hidden', 'true');
+    return play(el, options, "hide", "u2-before-hide", "u2-hidden");
+}
 
 export const decorShow: AnimationOptions = {
     properties: {
