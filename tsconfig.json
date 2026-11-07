@@ -59,9 +59,13 @@
         "module": "ESNext",
         "lib": [
             "ESNext",
-            "DOM",
-            "WebWorker"
+            "DOM"
         ],
+        "types": [
+            "modern-web-types/dom",
+            "modern-web-types/webworker"
+        ],
+        "libReplacement": true,
         "esModuleInterop": true,
         "strict": true,
         "forceConsistentCasingInFileNames": true,
