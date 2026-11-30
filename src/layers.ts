@@ -9,7 +9,7 @@
  */
 
 import { LAYER_OPEN, UX_HOST_LAYERS, VEELA_CASCADE_LAYERS } from "./constants";
-import { cssEmptyLayerRule, isLayerBlockRule, stripCssPreamble } from "./utils";
+import { cssEmptyLayerRule, isGroupingRule, isLayerBlockRule, isLayerStatementRule, stripCssPreamble } from "./utils";
 
 /**
  * `@layer a, b, c;` — first-seen order, empty groups skipped.
@@ -114,4 +114,111 @@ export const getOrCreateLayerRule = (
     } catch {
         return undefined;
     }
+};
+
+/**
+ * CSSOM: every `@layer` block rule of a sheet, in cascade order.
+ * COMPAT: `CSSLayerBlockRule` is absent in older WebViews — fall back to the
+ * `name` + `cssRules` shape so `@layer` stays introspectable there too.
+ */
+export const listLayerRules = (
+    sheet: CSSStyleSheet | any,
+): CSSLayerBlockRule[] => {
+    const rules = Array.from(sheet?.cssRules || []) as CSSRule[];
+    return rules.filter((rule): rule is CSSLayerBlockRule => {
+        if (isLayerBlockRule(rule)) return true;
+        if (isGroupingRule(rule)) return false;
+        return (
+            typeof (rule as any)?.name === "string" &&
+            typeof (rule as any)?.cssRules !== "undefined"
+        );
+    }) as CSSLayerBlockRule[];
+};
+
+/** CSSOM: layer names declared by `@layer a, b;` statements (order only). */
+export const listLayerStatementNames = (
+    sheet: CSSStyleSheet | any,
+): string[] => {
+    const rules = Array.from(sheet?.cssRules || []) as CSSRule[];
+    const names: string[] = [];
+    for (const rule of rules) {
+        if (!isLayerStatementRule(rule)) continue;
+        const raw = String((rule as any)?.nameList || (rule as any)?.nameText || "");
+        for (const part of raw.split(",")) {
+            const name = part.trim();
+            if (name && !names.includes(name)) names.push(name);
+        }
+    }
+    return names;
+};
+
+/**
+ * CSSOM: the `@layer` block rule of `layerName`, creating it when missing.
+ *
+ * INVARIANT: the layer block is appended at the END of the sheet, so an existing
+ * layer keeps its cascade position — appending is the only order-preserving
+ * operation `insertRule` offers for a fresh group.
+ */
+export const ensureLayerRule = (
+    sheet: CSSStyleSheet | any,
+    layerName: string,
+): CSSLayerBlockRule | undefined => getOrCreateLayerRule(sheet, layerName);
+
+/**
+ * CSSOM: insert a rule INTO a layer block (CSSGroupingRule.insertRule).
+ *
+ * @param layerName - target `@layer` block
+ * @param cssText   - full rule text, e.g. `.item { color: red }`
+ */
+export const insertRuleIntoLayer = (
+    sheet: CSSStyleSheet | any,
+    layerName: string,
+    cssText: string,
+): CSSRule | undefined => {
+    const layer = ensureLayerRule(sheet, layerName);
+    if (!layer) return undefined;
+    const text = String(cssText || "").trim();
+    if (!text) return undefined;
+    try {
+        const index = layer.insertRule(text, layer.cssRules.length);
+        return layer.cssRules?.[index];
+    } catch {
+        return undefined;
+    }
+};
+
+/** CSSOM: remove a rule from a layer block by index. */
+export const deleteRuleFromLayer = (
+    sheet: CSSStyleSheet | any,
+    layerName: string,
+    index: number,
+): boolean => {
+    const layer = ensureLayerRule(sheet, layerName);
+    if (!layer) return false;
+    if (!Number.isInteger(index) || index < 0 || index >= layer.cssRules.length) return false;
+    try {
+        layer.deleteRule(index);
+        return true;
+    } catch {
+        return false;
+    }
+};
+
+/**
+ * CSSOM: find a style rule inside a layer block by selector.
+ * COMPAT: `CSSStyleRule` may be missing — match on `selectorText` instead.
+ */
+export const findStyleRuleInLayer = (
+    sheet: CSSStyleSheet | any,
+    layerName: string,
+    selector: string,
+): CSSStyleRule | undefined => {
+    const layer = ensureLayerRule(sheet, layerName);
+    if (!layer) return undefined;
+    const wanted = String(selector || "").trim();
+    if (!wanted) return undefined;
+    const rules = Array.from(layer.cssRules || []) as CSSRule[];
+    return rules.find(
+        (rule) => String((rule as CSSStyleRule)?.selectorText || "").trim() === wanted,
+    ) as CSSStyleRule | undefined;
 };

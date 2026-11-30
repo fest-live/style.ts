@@ -68,7 +68,8 @@
         "docs:md:clean": "rm -rf ./docs-md && typedoc --options ./typedoc.md.json",
         "release": "PUPPETEER_SKIP_DOWNLOAD=1 npm run build:publish && npm publish --access public --ignore-scripts",
         "publish": "node ../scripts/bump-patch-version.mjs && npm run release",
-        "test:animation": "node ./scripts/run-animation-tests.mjs"
+        "test:animation": "node ./scripts/run-animation-tests.mjs",
+        "test:cssom": "node ./scripts/run-cssom-tests.mjs"
     },
     "devDependencies": {
         "@types/node": ">=26.4.1",

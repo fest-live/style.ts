@@ -8,6 +8,13 @@
 import { setStyleRule } from "./sheets";
 import { cssImportWithLayer, getOrCreateLayerRule } from "./layers";
 import {
+    findImportRule,
+    getImportRuleLayerName,
+    getImportRuleStyleSheet,
+    insertImportRuleAfterPrologue,
+    listImportRules,
+} from "./imports";
+import {
     adoptedLayerMap,
     adoptedSelectorMap,
     adoptedShadowLayerMap,
@@ -40,6 +47,54 @@ export const setStyleRules = (classes: StyleTuple[]) => { return classes?.map?.(
 export const getStyleLayer = (layerName: string, sheet?: any)=>{
     sheet ||= styleElement?.sheet;
     return getOrCreateLayerRule(sheet, layerName);
+};
+
+/**
+ * CSSOM: the imported stylesheet behind an `@import` in a sheet.
+ * WHY: `setStyleURL` writes `@import url(...)` into a `<style>` element — the
+ * imported CSS lands in a separate CSSStyleSheet reachable only through
+ * CSSImportRule.styleSheet.
+ */
+export const getImportedStyleSheet = (
+    href: string,
+    sheet?: any,
+): CSSStyleSheet | null => {
+    sheet ||= styleElement?.sheet;
+    const rule = findImportRule(sheet, href);
+    return getImportRuleStyleSheet(rule);
+};
+
+/**
+ * CSSOM: the layer an `@import` in a sheet belongs to.
+ * WHY: `@import url(...) layer(name)` puts the imported sheet inside a cascade
+ * layer — the layer name is needed to reason about cascade order.
+ */
+export const getImportedLayerName = (
+    href: string,
+    sheet?: any,
+): string | null => {
+    sheet ||= styleElement?.sheet;
+    return getImportRuleLayerName(findImportRule(sheet, href));
+};
+
+/** CSSOM: every `@import` rule of a sheet. */
+export const getStyleImports = (sheet?: any): CSSImportRule[] => {
+    sheet ||= styleElement?.sheet;
+    return listImportRules(sheet);
+};
+
+/**
+ * CSSOM: add an `@import` to a sheet at a legal position (after `@charset` /
+ * `@layer` statements). Returns the created rule, or undefined when the sheet
+ * already contains rules that must stay above imports.
+ */
+export const addStyleImport = (
+    href: string,
+    layer: string = "",
+    sheet?: any,
+): CSSImportRule | undefined => {
+    sheet ||= styleElement?.sheet;
+    return insertImportRuleAfterPrologue(sheet, href, layer);
 };
 
 

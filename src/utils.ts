@@ -45,6 +45,35 @@ export const stripCssPreamble = (css: string): string => {
 export const isLayerBlockRule = (rule: CSSRule | undefined): rule is CSSLayerBlockRule =>
     typeof CSSLayerBlockRule !== "undefined" && rule instanceof CSSLayerBlockRule;
 
+/**
+ * CSSOM `@import` rule probe.
+ * COMPAT: `CSSImportRule` is missing in older WebViews and in non-browser DOM
+ * implementations (SSR / Astro). Feature-detect the constructor, never assume it.
+ */
+export const isImportRule = (rule: CSSRule | undefined): rule is CSSImportRule =>
+    typeof CSSImportRule !== "undefined" && rule instanceof CSSImportRule;
+
+/**
+ * CSSOM grouping rule probe (`@media`, `@supports`, `@layer`, `@container`, …).
+ * COMPAT: `CSSGroupingRule` is not exposed everywhere — fall back to the shared
+ * shape (`cssRules` collection + `insertRule` / `deleteRule`).
+ */
+export const isGroupingRule = (rule: CSSRule | undefined): rule is CSSGroupingRule => {
+    if (!rule) return false;
+    if (typeof CSSGroupingRule !== "undefined" && rule instanceof CSSGroupingRule) return true;
+    const candidate = rule as unknown as CSSGroupingRule;
+    return (
+        typeof candidate.cssRules !== "undefined" &&
+        candidate.cssRules != null &&
+        typeof candidate.insertRule === "function" &&
+        typeof candidate.deleteRule === "function"
+    );
+};
+
+/** `@layer` statement rule (`@layer a, b;`) — declares order, owns no nested rules. */
+export const isLayerStatementRule = (rule: CSSRule | undefined): rule is CSSLayerStatementRule =>
+    typeof CSSLayerStatementRule !== "undefined" && rule instanceof CSSLayerStatementRule;
+
 export const supportsConstructableStylesheet = (): boolean =>
     typeof globalThis !== "undefined" &&
     typeof (globalThis as unknown as { CSSStyleSheet?: unknown }).CSSStyleSheet === "function";
