@@ -14,6 +14,12 @@ export * from "./utils";
 export * from "./layers";
 export * from "./imports";
 export * from "./cssom";
+
+/* WHY: side-effect — register the runtime diagnostics so an app (or an agent)
+ * can detect and repair emptied adopted stylesheets. */
+import { installStyleDiagnostics } from "./runtime/diagnostics";
+installStyleDiagnostics();
+export * from "./runtime/diagnostics";
 export * from "./baker";
 export {
     setStyleProperty,

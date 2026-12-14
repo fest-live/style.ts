@@ -1,3 +1,4 @@
+import { afterYield } from "@fest-lib/core";
 /*
  * Filename: baker.ts
  * FullPath: modules/projects/style.ts/src/baker.ts
@@ -429,7 +430,7 @@ const scheduleRebake = (el: HTMLElement): void => {
     rebakeBatch.add(el);
     if (rebakeQueued) return;
     rebakeQueued = true;
-    scheduler?.yield?.()?.then?.(flushRebake);
+    afterYield(flushRebake);
 };
 
 export const invalidateBakedStyles = (reason = "theme"): void => {

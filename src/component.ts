@@ -1,3 +1,4 @@
+import { afterYield } from "@fest-lib/core";
 /*
  * Filename: component.ts
  * FullPath: modules/projects/style.ts/src/component.ts
@@ -126,7 +127,7 @@ export const scheduleEnsureHostStyles = (bTo: any): void => {
     styleFlushBatch.push(bTo);
     if (styleFlushScheduled) return;
     styleFlushScheduled = true;
-    scheduler?.yield?.()?.then?.(() => {
+    afterYield(() => {
         styleFlushScheduled = false;
         const batch = styleFlushBatch;
         styleFlushBatch = [];

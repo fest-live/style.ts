@@ -126,9 +126,11 @@ export const insertImportRuleAfterPrologue = (
          * dependable signal, so both are checked.
          */
         const isCharset = type === 2 || /^\s*@charset\b/i.test(text);
+        // A layer STATEMENT owns no nested rules — `CSSLayerStatementRule` has
+        // no `cssRules` at all, so its absence is what identifies it.
         const isLayerStatement =
             type === 1 ||
-            (isLayerStatementRule(rule) && !rule?.cssRules) ||
+            isLayerStatementRule(rule) ||
             /^\s*@layer\b[^;{]*;\s*$/i.test(text);
         if (!isCharset && !isLayerStatement) break;
         index++;
