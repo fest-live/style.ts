@@ -1,14 +1,14 @@
 import type { BakedCacheEntry, BakedStyleSheet } from "./types";
-export declare const blobURLMap: WeakMap<Blob | File, string | Promise<string>>;
+export declare const blobURLMap: WeakMap<File | Blob, string | Promise<string>>;
 export declare const cacheMap: Map<string, string | Promise<string>>;
 export declare const cacheContentMap: Map<string, string | Promise<string>>;
-export declare const cacheBlobContentMap: WeakMap<Blob | File, string | Promise<string>>;
+export declare const cacheBlobContentMap: WeakMap<File | Blob, string | Promise<string>>;
 export declare const adoptedSelectorMap: Map<string, CSSStyleSheet>;
 export declare const adoptedShadowSelectorMap: WeakMap<ShadowRoot, Map<string, CSSStyleSheet>>;
 export declare const adoptedLayerMap: Map<string, CSSLayerBlockRule>;
 export declare const adoptedShadowLayerMap: WeakMap<ShadowRoot, Map<string, CSSLayerBlockRule>>;
 export declare const adoptedMap: Map<string, CSSStyleSheet>;
-export declare const adoptedBlobMap: WeakMap<Blob | File, CSSStyleSheet>;
+export declare const adoptedBlobMap: WeakMap<File | Blob, CSSStyleSheet>;
 export declare const adoptedAppliedText: WeakMap<CSSStyleSheet, string>;
 export declare const adoptedFilled: WeakSet<CSSStyleSheet>;
 export declare const layerCounter: number;
