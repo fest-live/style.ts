@@ -36,6 +36,10 @@ export type BakedStyleSheet = {
     cssText: string;
     fingerprint: string;
     adopted: boolean;
+    /** Class-level sample sheet stays adopted regardless of sample visibility. */
+    pinned?: boolean;
+    /** Root that actually adopted `sheet` — stays valid after `el` is detached/replaced. */
+    adoptedRoot?: ShadowRoot | Document | null;
     cacheKey: string;
     media: string | false;
 };
@@ -55,6 +59,11 @@ export type BakeOptions = {
     also?: readonly string[];
     /** Walk nested `shadowRoot` when resolving `also`. Default true for screen bake. */
     pierceShadow?: boolean;
+    /**
+     * Class-level sample sheet (rows/fields): keep adopted even when the sample
+     * element scrolls out of view. Parking it on scroll would unstyle every peer.
+     */
+    pin?: boolean;
 };
 
 export type BakedCacheEntry = {

@@ -82,6 +82,8 @@ export const bakeThemeFingerprint = (
         parts.push(
             el.getAttribute?.("data-theme") || "",
             local.getPropertyValue("--base-color").trim(),
+            local.getPropertyValue("--color-on-surface").trim(),
+            local.colorScheme || "",
         );
     }
     return parts.join("|");
@@ -219,25 +221,29 @@ export const collectBakeAlsoHosts = (
     return [...grouped].map(([el, sels]) => ({ el, selector: sels.join(", ") }));
 };
 
-const adoptedList = (el: Element): CSSStyleSheet[] | null => {
+const adoptedRootFor = (el: Element): ShadowRoot | Document | null => {
     const root = el.getRootNode?.();
-    if (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot) {
-        return (root.adoptedStyleSheets as CSSStyleSheet[] | undefined) ?? null;
-    }
+    if (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot) return root;
     if (typeof document !== "undefined") {
-        return (document.adoptedStyleSheets as CSSStyleSheet[] | undefined) ?? null;
+        if (root instanceof Document) return root;
+        return document;
     }
     return null;
 };
 
-const assignAdopted = (el: Element, next: CSSStyleSheet[]): void => {
-    const root = el.getRootNode?.();
+const adoptedListForRoot = (root: ShadowRoot | Document | null): CSSStyleSheet[] | null => {
+    if (!root) return null;
     try {
-        if (typeof ShadowRoot !== "undefined" && root instanceof ShadowRoot) {
-            root.adoptedStyleSheets = next;
-            return;
-        }
-        if (typeof document !== "undefined") document.adoptedStyleSheets = next;
+        return (root.adoptedStyleSheets as CSSStyleSheet[] | undefined) ?? null;
+    } catch {
+        return null;
+    }
+};
+
+const assignAdoptedForRoot = (root: ShadowRoot | Document | null, next: CSSStyleSheet[]): void => {
+    if (!root) return;
+    try {
+        root.adoptedStyleSheets = next;
     } catch {
         /* COMPAT: some WebViews freeze adoptedStyleSheets */
     }
@@ -245,8 +251,11 @@ const assignAdopted = (el: Element, next: CSSStyleSheet[]): void => {
 
 const adoptSheet = (el: HTMLElement, baked: BakedStyleSheet): void => {
     if (baked.sheet && supportsConstructableStylesheet()) {
-        const list = adoptedList(el);
+        const root = adoptedRootFor(el);
+        if (!root) return;
+        const list = adoptedListForRoot(root);
         if (!list) return;
+        baked.adoptedRoot = root;
         if (list.includes(baked.sheet)) {
             baked.adopted = true;
             return;
@@ -256,7 +265,7 @@ const adoptSheet = (el: HTMLElement, baked: BakedStyleSheet): void => {
             baked.adopted = true;
             return;
         } catch {
-            assignAdopted(el, [...list, baked.sheet]);
+            assignAdoptedForRoot(root, [...list, baked.sheet]);
             baked.adopted = true;
             return;
         }
@@ -269,17 +278,21 @@ const adoptSheet = (el: HTMLElement, baked: BakedStyleSheet): void => {
 
 const unadoptSheet = (el: HTMLElement, baked: BakedStyleSheet): void => {
     if (baked.sheet && supportsConstructableStylesheet()) {
-        const list = adoptedList(el);
+        /* WHY: sample rows are replaced on refresh/navigation; use the original
+         * adopted root, or a detached sample leaves a stale !important sheet behind. */
+        const root = baked.adoptedRoot ?? adoptedRootFor(el);
+        const list = adoptedListForRoot(root);
         if (list) {
             const idx = list.indexOf(baked.sheet);
             if (idx !== -1) {
                 try {
                     list.splice(idx, 1);
                 } catch {
-                    assignAdopted(el, list.filter((sheet) => sheet !== baked.sheet));
+                    assignAdoptedForRoot(root, list.filter((sheet) => sheet !== baked.sheet));
                 }
             }
         }
+        baked.adoptedRoot = null;
     }
     baked.styleEl?.remove();
     baked.adopted = false;
@@ -381,6 +394,7 @@ const ensureBakedRecord = (
     selector: string,
     categories: BakeCategory[],
     media: string | false = BAKE_SCREEN_MEDIA,
+    pinned = false,
 ): BakedStyleSheet => {
     let baked = bakedStyles.get(el);
     if (baked) {
@@ -388,6 +402,10 @@ const ensureBakedRecord = (
         baked.categories = categories;
         baked.media = media;
         baked.cacheKey = cacheKeyFor(selector, categories, media);
+        if (pinned) {
+            baked.pinned = true;
+            bakeIO?.unobserve(el);
+        }
         return baked;
     }
     const canConstruct = supportsConstructableStylesheet();
@@ -399,6 +417,7 @@ const ensureBakedRecord = (
         cssText: "",
         fingerprint: "",
         adopted: false,
+        pinned,
         cacheKey: cacheKeyFor(selector, categories, media),
         media,
     };
@@ -407,7 +426,7 @@ const ensureBakedRecord = (
         baked.styleEl.dataset.owner = "style-lib";
     }
     bakedStyles.set(el, baked);
-    ensureBakeIO()?.observe(el);
+    if (!pinned) ensureBakeIO()?.observe(el);
     return baked;
 };
 
@@ -500,7 +519,8 @@ export const bakeComputedStyle = (
     const media = options.media === undefined ? BAKE_SCREEN_MEDIA : options.media;
     const selector = options.selector?.trim() || ensureStyleScopeSelector(el);
     const fingerprint = bakeThemeFingerprint(undefined, el);
-    const baked = ensureBakedRecord(el, selector, categories, media);
+    const pinned = options.pin === true;
+    const baked = ensureBakedRecord(el, selector, categories, media, pinned);
     baked.fingerprint = fingerprint;
 
     const cached = bakedCache.get(baked.cacheKey);
@@ -508,6 +528,9 @@ export const bakeComputedStyle = (
     if (cached && cached.fingerprint === fingerprint && cached.cssText) {
         cssText = cached.cssText;
     } else {
+        /* WHY: remove our own !important snapshot before sampling computed style —
+         * otherwise light/dark toggle rebakes from the stale baked values. */
+        if (baked.adopted) unadoptSheet(el, baked);
         const cs = getComputedStyle(el);
         cssText = buildBakedCssText(selector, collectBakedDeclarations(cs, categories), layer, media);
     }
@@ -521,7 +544,7 @@ export const bakeComputedStyle = (
     writeBakedCss(baked, cssText);
     rememberCache(baked, cacheMs);
 
-    if (isElementVisible(el)) {
+    if (baked.pinned || isElementVisible(el)) {
         adoptSheet(el, baked);
         bakedLive.add(el);
     } else {
@@ -595,7 +618,9 @@ export const bakeScreenColors = (
     }
     for (const { el, selector } of extras) {
         if (hosts.includes(el)) continue;
-        const baked = bakeComputedStyle(el, { ...opts, selector });
+        /* WHY: the row/field sample is only a source for a class selector.
+         * IntersectionObserver parking on scroll would unadopt the rule for every row. */
+        const baked = bakeComputedStyle(el, { ...opts, selector, pin: true });
         if (baked) out.push(baked);
         followers.add(el);
     }
